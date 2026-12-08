@@ -1,0 +1,295 @@
+/**
+ * 学习计划数据层与本地降级逻辑
+ *
+ * 职责边界（对齐 TechDesign v0.3 的 AI/程序分工）：
+ * - AI（服务端 route.ts）：理解诊断结果和用户的自由文本反馈，决定「选哪门课 / 换哪门课」。
+ *   只允许输出课程 ID，不允许输出名称、链接、章节——那些一律由本文件从已核实 courses 表还原。
+ * - 程序（本文件）：生成骨架、校验课程 ID 存在、按维度匹配、计算时长预算、渲染前还原真实字段。
+ *
+ * 无 Key 或 AI 失败时走本地规则：
+ * - 计划：按「本次尚未表现 > 部分表现 > 待确认」的优先级挑维度，每维一门课或自主练习。
+ * - 换课：按反馈关键词（太难 / 废话多 / 太基础 / 不对口）在同维度候选里换一门。
+ *
+ * 所有任务总时长受每周预算约束；没有对口课、或换无可换时，用「自主练习」补位。
+ */
+import type { AssessmentResult } from "./assess";
+import { COURSES, coursesForDimension, getCourse, isKnownCourse, type Course } from "./courses";
+
+/** 任务来源：AI 决策 / 本地规则 */
+export type PlanSource = "ai" | "local-rules";
+
+/** 换课动作 */
+export type SwapAction = "swap" | "keep" | "practice";
+
+export interface PlanTask {
+  id: string;
+  questionId: string;
+  dimension: string;
+  week: number;
+  /** 课程 ID；"practice" 表示自主练习，不占课程库 */
+  courseId: string;
+  /** 由 courseId 还原的真实字段，渲染只读这些，不读 AI 输出 */
+  title: string;
+  url: string;
+  owner: string;
+  verifiedChapter: string;
+  verifiedAt: string;
+  minutes: number;
+  level: "入门" | "进阶" | "练习";
+  pace: "紧凑" | "平缓" | "自主";
+  /** AI 或本地规则给出的推荐理由 */
+  reason: string;
+  /** 该任务对应的下一步练习 */
+  exercise: string;
+  source: PlanSource;
+  /** 用户是否对这条任务提过反馈 */
+  feedbackCount: number;
+}
+
+export interface PlanFeedbackRecord {
+  id: string;
+  taskId: string;
+  questionId: string;
+  text: string;
+  action: SwapAction;
+  reason: string;
+  beforeCourseId: string;
+  afterCourseId: string;
+  source: PlanSource;
+  createdAt: string;
+}
+
+export interface LearningPlan {
+  id: string;
+  createdAt: string;
+  weeklyHours: number;
+  weeks: number;
+  tasks: PlanTask[];
+  feedbacks: PlanFeedbackRecord[];
+  confirmed: boolean;
+  source: PlanSource;
+  summary: string;
+}
+
+/** 计划生成请求（前端 → 服务端） */
+export interface PlanRequest {
+  weeklyHours: number;
+  weeks: number;
+  results: Pick<AssessmentResult, "questionId" | "dimension" | "status" | "gap" | "nextExercise">[];
+  /** 已确认的纠正文本，作为补充证据 */
+  corrections?: string[];
+}
+
+/** 换课请求（前端 → 服务端） */
+export interface SwapRequest {
+  task: PlanTask;
+  feedback: string;
+  /** 用户已提过的反馈，避免反复换同一门 */
+  history: string[];
+}
+
+const PRIORITY: Record<string, number> = {
+  本次尚未表现: 0,
+  部分表现: 1,
+  待确认: 2,
+  已表现: 3,
+};
+
+/** 用户反馈关键词 → 换课偏好 */
+export interface SwapPreference {
+  harder: boolean;
+  easier: boolean;
+  fasterPace: boolean;
+  slowerPace: boolean;
+  offTopic: boolean;
+}
+
+export function parseFeedback(text: string): SwapPreference {
+  const t = (text || "").toLowerCase();
+  return {
+    harder: /太基础|太简单|早会了|太浅|进阶|深一点|不够深/.test(t),
+    easier: /太难|听不懂|看不懂|跟不上|基础差|门槛高|太复杂/.test(t),
+    fasterPace: /废话|啰嗦|啰唆|太慢|拖沓|水分|讲得慢|节奏慢/.test(t),
+    slowerPace: /太快|跟不上节奏|讲太快/.test(t),
+    offTopic: /不对口|不相关|行业|用不上|没用|不实用/.test(text || ""),
+  };
+}
+
+/** 本地换课：在同维度候选里按反馈挑一门，挑不出就转自主练习 */
+export function localSwap(
+  task: PlanTask,
+  feedback: string,
+  history: string[]
+): { action: SwapAction; courseId: string; reason: string } {
+  const pref = parseFeedback(feedback);
+  const candidates = coursesForDimension(task.questionId).filter(
+    (c) => c.id !== task.courseId && !history.includes(c.id)
+  );
+
+  let picked: Course | undefined;
+  if (pref.easier) picked = candidates.find((c) => c.level === "入门");
+  else if (pref.harder) picked = candidates.find((c) => c.level === "进阶");
+  else if (pref.fasterPace) picked = candidates.find((c) => c.pace === "紧凑");
+  else if (pref.slowerPace) picked = candidates.find((c) => c.pace === "平缓");
+  else if (pref.offTopic) picked = candidates[0];
+  else picked = candidates[0]; // 未识别的反馈：也换一门，回应"我调整了"
+
+  if (picked) {
+    return {
+      action: "swap",
+      courseId: picked.id,
+      reason: describeSwap(picked, pref),
+    };
+  }
+  return {
+    action: "practice",
+    courseId: "practice",
+    reason:
+      "这个维度目前没有其他已核实的课程可换，我把这项改成自主练习——照题目里的练习要求自己写一遍，比反复看同一门课更管用。",
+  };
+}
+
+function describeSwap(course: Course, pref: SwapPreference): string {
+  const hits: string[] = [];
+  if (pref.easier) hits.push("换成更入门的");
+  if (pref.harder) hits.push("换成更进阶的");
+  if (pref.fasterPace) hits.push("换成节奏更紧凑的");
+  if (pref.slowerPace) hits.push("换成讲得慢一些的");
+  if (pref.offTopic) hits.push("换一门更贴这个能力的");
+  if (hits.length === 0) hits.push("换一门");
+  return `${hits.join("、")}《${course.title}》，同样经过核实，起始章节：${course.verifiedChapter}。`;
+}
+
+/** 校验 AI 输出的课程 ID：不存在 / 维度不匹配 → 降级为自主练习 */
+export function validateCourseChoice(
+  courseId: string,
+  questionId: string,
+  allowedIds?: string[]
+): { courseId: string; valid: boolean } {
+  if (courseId === "practice") return { courseId: "practice", valid: true };
+  if (!isKnownCourse(courseId)) return { courseId: "practice", valid: false };
+  if (allowedIds && !allowedIds.includes(courseId)) return { courseId: "practice", valid: false };
+  const course = getCourse(courseId)!;
+  if (!course.dimensions.includes(questionId)) return { courseId: "practice", valid: false };
+  return { courseId, valid: true };
+}
+
+/** 用课程 ID 还原真实字段——渲染唯一的课程信息来源 */
+export function hydrateTask(
+  task: Pick<PlanTask, "id" | "questionId" | "dimension" | "week" | "courseId" | "reason" | "exercise" | "source">,
+  feedbackCount = 0
+): PlanTask {
+  if (task.courseId === "practice") {
+    return {
+      ...task,
+      title: "自主练习",
+      url: "",
+      owner: "",
+      verifiedChapter: "",
+      verifiedAt: "",
+      minutes: 30,
+      level: "练习",
+      pace: "自主",
+      feedbackCount,
+    };
+  }
+  const course = getCourse(task.courseId);
+  if (!course) {
+    // 兜底：理论上 validateCourseChoice 已拦截，这里再防一层，绝不渲染编造字段
+    return hydrateTask({ ...task, courseId: "practice" }, feedbackCount);
+  }
+  return {
+    ...task,
+    title: course.title,
+    url: course.url,
+    owner: course.owner,
+    verifiedChapter: course.verifiedChapter,
+    verifiedAt: course.verifiedAt,
+    minutes: course.minutes ?? Math.max(20, Math.round(90 / Math.max(1, course.episodeCount))),
+    level: course.level,
+    pace: course.pace,
+    feedbackCount,
+  };
+}
+
+/** 本地生成计划：按差距优先级挑维度，每维一门课，预算内分配周次 */
+export function buildLocalPlan(req: PlanRequest): LearningPlan {
+  const ranked = [...req.results].sort((a, b) => {
+    const d = (PRIORITY[a.status] ?? 9) - (PRIORITY[b.status] ?? 9);
+    return d;
+  });
+  // 已表现的能力不占计划名额；全都会就把六项都放进来做实战巩固
+  const focus = ranked.filter((r) => r.status !== "已表现");
+  const targets = focus.length > 0 ? focus : ranked;
+
+  const weeklyMinutes = req.weeklyHours * 60;
+  const perWeek = Math.max(1, Math.floor(weeklyMinutes / 40)); // 单任务约 40 分钟
+  const tasks: PlanTask[] = [];
+  let week = 1;
+  let usedThisWeek = 0;
+  const perWeekTasks: PlanTask[][] = [[]];
+
+  targets.forEach((r, i) => {
+    const candidates = coursesForDimension(r.questionId);
+    const course = candidates[i % Math.max(1, candidates.length)];
+    const base = {
+      id: `task_${r.questionId}_${i}`,
+      questionId: r.questionId,
+      dimension: r.dimension,
+      week: 1,
+      courseId: course?.id ?? "practice",
+      reason: course
+        ? `这项本次判为「${r.status}」。${course.matchBasis}`
+        : `这项本次判为「${r.status}」。目前没有核实的对口课，先用自主练习补上。`,
+      exercise: r.nextExercise,
+      source: "local-rules" as PlanSource,
+    };
+    const task = hydrateTask(base);
+    if (usedThisWeek >= weeklyMinutes || perWeekTasks[week - 1].length >= perWeek) {
+      week = Math.min(week + 1, req.weeks);
+      perWeekTasks[week - 1] = perWeekTasks[week - 1] ?? [];
+      usedThisWeek = 0;
+    }
+    task.week = week;
+    usedThisWeek += task.minutes;
+    perWeekTasks[week - 1].push(task);
+    tasks.push(task);
+  });
+
+  const totalWeeks = Math.max(1, Math.min(req.weeks, week));
+  return {
+    id: `plan_${Date.now()}`,
+    createdAt: new Date().toISOString(),
+    weeklyHours: req.weeklyHours,
+    weeks: totalWeeks,
+    tasks,
+    feedbacks: [],
+    confirmed: false,
+    source: "local-rules",
+    summary: `按诊断结果，先补 ${targets.map((t) => t.dimension).join("、")}。每周约 ${req.weeklyHours} 小时，任务在预算内分配。`,
+  };
+}
+
+/** 按每周时长预算把任务分到各周——这是计算，由程序做，AI 不参与 */
+export function distributeWeeks(tasks: PlanTask[], weeklyHours: number, weeks: number): PlanTask[] {
+  const weeklyMinutes = Math.max(30, Math.round(weeklyHours * 60));
+  const maxWeek = Math.max(1, weeks);
+  let week = 1;
+  let used = 0;
+  return tasks.map((task) => {
+    if (used > 0 && used + task.minutes > weeklyMinutes) {
+      week = Math.min(week + 1, maxWeek);
+      used = 0;
+    }
+    used += task.minutes;
+    return { ...task, week };
+  });
+}
+
+/** 供服务端 prompt 使用的课程摘要——只给已核实字段，AI 无法凭空引用 */
+export function courseSummaryForPrompt(): string {
+  return COURSES.map((c) => {
+    const dur = c.minutes ? `${c.minutes}分钟` : `${c.episodeCount}集`;
+    return `- ID=${c.id} | 维度=${c.dimensions.join(",")} | 标题=${c.title} | 难度=${c.level} | 节奏=${c.pace} | 时长=${dur} | 依据=${c.matchBasis}`;
+  }).join("\n");
+}

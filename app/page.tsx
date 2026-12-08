@@ -1,0 +1,1030 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import VoiceTextarea from "@/components/VoiceTextarea";
+import {
+  login,
+  logout,
+  getSession,
+  getIntake,
+  saveIntake,
+  getAssessment,
+  saveAssessment,
+  getPlan,
+  savePlan,
+  type Familiarity,
+  type IntakeState,
+  type OpenAnswer,
+  type SkillItem,
+  type UserProfile,
+  type QuestionAnswer,
+  type AssessmentState,
+} from "@/lib/storage";
+import { QUESTIONS } from "@/lib/questions";
+import { assessAnswer } from "@/lib/assess";
+import type { LearningPlan, PlanTask, SwapAction } from "@/lib/plan";
+
+/**
+ * 技能清单来源：调研报告里的岗位样本（大禹节水 AI 应用产品经理 /
+ * 滴普科技 AI 产品经理 / 小米手机 AI 产品经理）的任职要求正文，
+ * 补充工具类与数据类这两块面试常问的能力。
+ * 这是「岗位要求的能力」，不是「用户做过的事」——诊断需要外部参照系。
+ * 带 desc 的条目都是外行看不懂的词，用一句人话解释；名字本身尽量不用缩写。
+ */
+type SkillItemDef = { name: string; desc?: string };
+
+const SKILL_GROUPS: { label: string; hint: string; items: SkillItemDef[] }[] = [
+  {
+    label: "AI 应用能力",
+    hint: "AI PM 区别于通用产品岗的部分",
+    items: [
+      { name: "AI 工具应用", desc: "ChatGPT、DeepSeek 这类工具，日常真的在用" },
+      { name: "AI 场景判断", desc: "能判断什么事该交给 AI、什么事不能" },
+      { name: "提示词编写", desc: "把要求写清楚，让 AI 按你的格式输出" },
+      { name: "AI 输出核查", desc: "会核对 AI 说得对不对，不当成事实直接用" },
+      { name: "效果评测与评测集", desc: "准备一批题，检验 AI 答得好不好" },
+      { name: "知识库问答", desc: "让 AI 先查你的资料再回答，少瞎编（业内叫 RAG）" },
+      { name: "AI 智能体", desc: "让 AI 自己分几步、调用工具把事做完（业内叫 Agent）" },
+      { name: "模型选型与成本", desc: "知道什么任务用哪个模型、大概花多少钱" },
+      { name: "AI 编程", desc: "用大白话让 AI 写出能跑的网页（Vibe Coding / Web Coding）" },
+    ],
+  },
+  {
+    label: "产品核心能力",
+    hint: "三条岗位样本反复出现的通用要求",
+    items: [
+      { name: "需求调研", desc: "从用户和数据里弄清真实需求" },
+      { name: "用户访谈", desc: "一对一问出对方真实怎么做的" },
+      { name: "竞品分析" },
+      { name: "PRD 撰写", desc: "把要做什么写清楚，开发能照着做" },
+      { name: "流程图与信息架构", desc: "画出流程怎么走、页面怎么组织" },
+      { name: "原型设计", desc: "画出能点的界面草图" },
+      { name: "数据分析", desc: "看数据找原因、下结论" },
+    ],
+  },
+  {
+    label: "工具与软件",
+    hint: "面试里最常被问「会不会用」的一类",
+    items: [
+      { name: "Excel / 表格处理", desc: "函数、透视表、清洗数据" },
+      { name: "Xmind 思维导图", desc: "拆结构、理清需求分支" },
+      { name: "Axure 原型" },
+      { name: "Figma", desc: "界面设计、标注交付" },
+      { name: "SQL 取数", desc: "自己写查询把数据拉出来" },
+      { name: "多维表格", desc: "飞书 / 钉钉，用来管需求、管排期" },
+      { name: "Jira / TAPD", desc: "提需求、跟进度" },
+      { name: "汇报材料", desc: "PPT 讲结论，不是念流水账" },
+    ],
+  },
+  {
+    label: "数据与实验",
+    hint: "「这个方案到底有没有用」要靠这些验证",
+    items: [
+      { name: "指标与埋点", desc: "定指标，记录用户真实行为" },
+      { name: "A/B 测试", desc: "两版对比，看哪个更好" },
+      { name: "数据看板", desc: "把关键数据做成一眼能看懂的图" },
+      { name: "用户行为分析", desc: "看用户在哪一步走掉、为什么" },
+    ],
+  },
+  {
+    label: "协作与推进",
+    hint: "把方案落地的推进能力",
+    items: [
+      { name: "跨部门协作" },
+      { name: "项目推进", desc: "拆任务、盯节点、解决卡点" },
+      { name: "复盘总结" },
+      { name: "流程优化" },
+      { name: "向上汇报", desc: "讲结论和取舍，不是汇报过程" },
+    ],
+  },
+];
+
+const OPEN_QUESTIONS = [
+  "讲一段你最熟悉的工作或项目经历：当时要解决什么问题？你具体做了哪几步？",
+  "在这段经历里，哪个环节是你自己判断并决定的？当时有哪些信息帮你做这个判断？",
+];
+
+type Stage = "login" | "intake" | "assess" | "result" | "plan";
+
+export default function Home() {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [stage, setStage] = useState<Stage>("login");
+  const [nameInput, setNameInput] = useState("");
+  const [intake, setIntake] = useState<IntakeState>({ skills: [], openAnswers: [] });
+  const [skillQuery, setSkillQuery] = useState("");
+  const [customSkill, setCustomSkill] = useState("");
+  const [saveStatus, setSaveStatus] = useState("");
+  const [assessment, setAssessment] = useState<AssessmentState>({
+    answers: [],
+    results: [],
+    confirmed: false,
+  });
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const [expandedResult, setExpandedResult] = useState<string | null>(null);
+  const [correctionFor, setCorrectionFor] = useState<string | null>(null);
+  const [correctionText, setCorrectionText] = useState("");
+
+  // ---------- 第 ④ 步：看计划 ----------
+  const [plan, setPlan] = useState<LearningPlan | null>(null);
+  // 输入框用字符串存，允许中途清空（存数字的话删光会被立刻改回 1，删不掉）
+  const [weeklyHours, setWeeklyHours] = useState("3");
+  const [weeks, setWeeks] = useState("6");
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planNotice, setPlanNotice] = useState("");
+  const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
+  const [feedbackText, setFeedbackText] = useState("");
+  const [swappingTask, setSwappingTask] = useState<string | null>(null);
+
+  // 恢复会话：刷新后回到上次进度
+  useEffect(() => {
+    const session = getSession();
+    if (session) {
+      setUser(session);
+      setIntake(getIntake(session.userId));
+      const saved = getAssessment(session.userId);
+      setAssessment(saved);
+      const savedPlan = getPlan(session.userId);
+      setPlan(savedPlan);
+      if (savedPlan) {
+        setWeeklyHours(String(savedPlan.weeklyHours));
+        setWeeks(String(savedPlan.weeks));
+        setStage("plan");
+      } else if (saved.results.length > 0) setStage("result");
+      else setStage("intake");
+    }
+  }, []);
+
+  // 自动保存：任何输入（含语音听写）停下 300ms 后静默写入本地，刷新/重登不丢
+  useEffect(() => {
+    if (!user || stage === "login") return;
+    const timer = setTimeout(() => {
+      saveIntake(user.userId, intake);
+      if (assessment.answers.length > 0 || assessment.results.length > 0) {
+        saveAssessment(user.userId, assessment);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [intake, assessment, user, stage]);
+
+  function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nameInput.trim()) return;
+    const profile = login(nameInput);
+    setUser(profile);
+    setIntake(getIntake(profile.userId));
+    setStage("intake");
+    setNameInput("");
+  }
+
+  function handleLogout() {
+    logout();
+    setUser(null);
+    setStage("login");
+    setIntake({ skills: [], openAnswers: [] });
+    setAssessment({ answers: [], results: [], confirmed: false });
+    setPlan(null);
+    setQuestionIndex(0);
+    setSaveStatus("");
+    setPlanNotice("");
+  }
+
+  function toggleSkill(name: string) {
+    setIntake((prev) => {
+      const exists = prev.skills.find((s) => s.name === name);
+      if (exists) {
+        return { ...prev, skills: prev.skills.filter((s) => s.name !== name) };
+      }
+      const item: SkillItem = {
+        id: `skill_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        familiarity: "不确定",
+        example: "",
+      };
+      return { ...prev, skills: [...prev.skills, item] };
+    });
+    setSaveStatus("");
+  }
+
+  function addCustomSkill() {
+    const name = customSkill.trim();
+    if (!name) return;
+    if (!intake.skills.find((s) => s.name === name)) toggleSkill(name);
+    setCustomSkill("");
+  }
+
+  function setFamiliarity(id: string, value: Familiarity) {
+    setIntake((prev) => ({
+      ...prev,
+      skills: prev.skills.map((s) => (s.id === id ? { ...s, familiarity: value } : s)),
+    }));
+    setSaveStatus("");
+  }
+
+  function setSkillExample(id: string, value: string) {
+    setIntake((prev) => ({
+      ...prev,
+      skills: prev.skills.map((s) => (s.id === id ? { ...s, example: value } : s)),
+    }));
+    setSaveStatus("");
+  }
+
+  function setAnswer(id: string, value: string) {
+    setIntake((prev) => ({
+      ...prev,
+      openAnswers: prev.openAnswers.map((a) =>
+        a.id === id ? { ...a, answer: value, confirmed: false } : a
+      ),
+    }));
+    setSaveStatus("");
+  }
+
+  function handleSave() {
+    if (!user) return;
+    const answers: OpenAnswer[] = OPEN_QUESTIONS.map((q, i) => {
+      const existing = intake.openAnswers.find((a) => a.question === q);
+      return existing ?? {
+        id: `ans_${i}_${Date.now()}`,
+        question: q,
+        answer: "",
+        confirmed: false,
+      };
+    });
+    const next = saveIntake(user.userId, { ...intake, openAnswers: answers });
+    setIntake(next);
+    setSaveStatus(`已保存 · ${new Date(next.savedAt!).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 刷新页面可恢复`);
+  }
+
+  const matchesQuery = (text: string) =>
+    skillQuery.trim() ? text.includes(skillQuery.trim()) : true;
+
+  /** 技能条目是否命中搜索：名字或那句解释命中都算 */
+  const skillVisible = (item: SkillItemDef) =>
+    matchesQuery(item.name) || (item.desc ? matchesQuery(item.desc) : false);
+
+  // ---------- 第 ② 步：情境题诊断 ----------
+
+  function currentAnswer(questionId: string): QuestionAnswer {
+    return (
+      assessment.answers.find((a) => a.questionId === questionId) ?? {
+        questionId,
+        answer: "",
+        skipped: false,
+      }
+    );
+  }
+
+  function updateAnswer(questionId: string, patch: Partial<QuestionAnswer>) {
+    setAssessment((prev) => {
+      const existing = prev.answers.find((a) => a.questionId === questionId) ?? {
+        questionId,
+        answer: "",
+        skipped: false,
+      };
+      const next = { ...existing, ...patch };
+      return {
+        ...prev,
+        answers: prev.answers.some((a) => a.questionId === questionId)
+          ? prev.answers.map((a) => (a.questionId === questionId ? next : a))
+          : [...prev.answers, next],
+      };
+    });
+    setSaveStatus("");
+  }
+
+  function handleAssessmentDone() {
+    const results = QUESTIONS.map((q) => {
+      const a = currentAnswer(q.id);
+      const result = assessAnswer(q, a.answer, a.choice, a.skipped);
+      // 保留用户已纠正过的标记
+      const prior = assessment.results.find((r) => r.questionId === q.id);
+      return prior?.corrected ? { ...result, corrected: true } : result;
+    });
+    const next = { ...assessment, results };
+    setAssessment(next);
+    if (user) saveAssessment(user.userId, next);
+    setStage("result");
+  }
+
+  function handleConfirmReport() {
+    if (!user) return;
+    const next = { ...assessment, confirmed: true };
+    setAssessment(next);
+    saveAssessment(user.userId, next);
+    setSaveStatus("报告已确认，刷新后可回看");
+  }
+
+  function handleCorrection(questionId: string) {
+    if (!correctionText.trim()) return;
+    const next = {
+      ...assessment,
+      results: assessment.results.map((r) =>
+        r.questionId === questionId
+          ? {
+              ...r,
+              corrected: true,
+              evidence: `${r.evidence}\n\n【我的纠正】${correctionText.trim()}`,
+            }
+          : r
+      ),
+    };
+    setAssessment(next);
+    if (user) saveAssessment(user.userId, next);
+    setCorrectionFor(null);
+    setCorrectionText("");
+  }
+
+  // ---------- 第 ④ 步逻辑 ----------
+
+  /** 把输入框的字符串安全转成数字：空或非法返回 0，交给调用方拦下来提示 */
+  function readNumber(raw: string) {
+    const n = parseInt(raw.replace(/\D/g, ""), 10);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  async function handleGeneratePlan() {
+    if (!user || planLoading) return;
+    const hoursNum = readNumber(weeklyHours);
+    const weeksNum = readNumber(weeks);
+    if (hoursNum < 1 || weeksNum < 1) {
+      setPlanNotice("请先填写每周可投入的小时数和计划周期，两项都要大于 0。");
+      return;
+    }
+    setPlanLoading(true);
+    setPlanNotice("");
+    try {
+      const corrections = assessment.results
+        .filter((r) => r.corrected)
+        .map((r) => `${r.dimension}：${r.evidence}`);
+      const res = await fetch("/api/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          weeklyHours: hoursNum,
+          weeks: weeksNum,
+          results: assessment.results.map((r) => ({
+            questionId: r.questionId,
+            dimension: r.dimension,
+            status: r.status,
+            gap: r.gap,
+            nextExercise: r.nextExercise,
+          })),
+          corrections,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.plan) throw new Error(data.error || "生成失败");
+      const next = data.plan as LearningPlan;
+      setPlan(next);
+      if (user) savePlan(user.userId, next);
+      if (data.degraded) {
+        setPlanNotice(
+          data.degraded === "no-api-key"
+            ? "当前未配置 AI 密钥，已用本地规则生成计划。功能照常可用。"
+            : `AI 生成遇到问题（${data.degraded}），已自动切换本地规则，计划可用。`
+        );
+      } else {
+        setPlanNotice("计划已由 AI 根据你的诊断结果生成，课程均来自已核实课程库。");
+      }
+      setStage("plan");
+    } catch (e) {
+      setPlanNotice(`生成失败：${e instanceof Error ? e.message : "未知错误"}，请重试。`);
+    } finally {
+      setPlanLoading(false);
+    }
+  }
+
+  async function handleSwap(taskId: string) {
+    if (!user || !plan || !feedbackText.trim() || swappingTask) return;
+    setSwappingTask(taskId);
+    const task = plan.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    try {
+      const history = plan.feedbacks
+        .filter((f) => f.taskId === taskId)
+        .map((f) => f.afterCourseId);
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task, feedback: feedbackText.trim(), history }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.task) throw new Error(data.error || "换课失败");
+      const updatedTask = data.task as PlanTask;
+      const record = {
+        id: `fb_${Date.now()}`,
+        taskId,
+        questionId: task.questionId,
+        text: feedbackText.trim(),
+        action: data.action as SwapAction,
+        reason: data.reason || "",
+        beforeCourseId: task.courseId,
+        afterCourseId: updatedTask.courseId,
+        source: updatedTask.source,
+        createdAt: new Date().toISOString(),
+      };
+      const next: LearningPlan = {
+        ...plan,
+        tasks: plan.tasks.map((t) => (t.id === taskId ? updatedTask : t)),
+        feedbacks: [...plan.feedbacks, record],
+      };
+      setPlan(next);
+      savePlan(user.userId, next);
+      setFeedbackFor(null);
+      setFeedbackText("");
+      setPlanNotice(
+        data.degraded
+          ? `AI 暂时不可用，已按你的反馈用本地规则换课（${data.action}）。`
+          : `已按你的反馈调整（${data.action}）。`
+      );
+    } catch (e) {
+      setPlanNotice(`换课失败：${e instanceof Error ? e.message : "未知错误"}，请重试。`);
+    } finally {
+      setSwappingTask(null);
+    }
+  }
+
+  function handleConfirmPlan() {
+    if (!user || !plan) return;
+    const next = { ...plan, confirmed: true };
+    setPlan(next);
+    savePlan(user.userId, next);
+    setPlanNotice("计划已确认并保存，刷新页面可回看。");
+  }
+
+  return (
+    <main className="app-shell">
+      <div className="topbar">
+        <div>
+          <div className="brand">AI PM 跨行学习助手</div>
+          <div className="brand-sub">面向跨行者的能力诊断与学习规划</div>
+        </div>
+        {user && (
+          <div className="user-chip">
+            <span>{user.displayName}</span>
+            <button onClick={handleLogout}>退出</button>
+          </div>
+        )}
+      </div>
+
+      {stage !== "login" && (
+        <div className="stages">
+          <div className={`stage ${stage === "intake" ? "active" : "done"}`}>① 了解你</div>
+          <div className={`stage ${stage === "assess" ? "active" : ["result", "plan"].includes(stage) ? "done" : ""}`}>② 测一测</div>
+          <div className={`stage ${stage === "result" ? "active" : stage === "plan" ? "done" : ""}`}>③ 看诊断</div>
+          <div className={`stage ${stage === "plan" ? "active" : ""}`}>④ 看计划</div>
+        </div>
+      )}
+
+      {stage === "login" ? (
+        <section className="card">
+          <h1 className="hero-title">先认识一下你</h1>
+          <p className="hero-desc">
+            用一个名字开始。你的回答会保存在本机，下次用同一个名字登录即可接着做。
+            首版为演示版，数据暂不上传云端。
+          </p>
+          <form onSubmit={handleLogin}>
+            <label className="field-label" htmlFor="name">
+              怎么称呼你
+              <span className="field-hint">同名视为同一账号，不同名字之间数据互相看不到</span>
+            </label>
+            <input
+              id="name"
+              type="text"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder="例如：雨桐"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" className="btn btn-primary btn-block" disabled={!nameInput.trim()}>
+              开始
+            </button>
+          </form>
+          <div className="notice">
+            演示说明：数据保存在本机浏览器，邮箱登录与云数据库留待正式版。情境题判断目前走本地规则，学习计划已接入 DeepSeek（需配置密钥）。
+          </div>
+        </section>
+      ) : (
+        <section className="card">
+          <span className="section-tag">第 ① 步 · 了解你</span>
+          <h1 className="hero-title">从你做过的事讲起</h1>
+          <p className="hero-desc">
+            先选出你接触过的技能，再讲两段具体经历。不用写得漂亮，按你真实做过的说。
+          </p>
+
+          <label className="field-label" htmlFor="skill-search">
+            你接触过哪些技能
+            <span className="field-hint">会就点，不会的不用点，不影响诊断</span>
+          </label>
+          <div className="skill-search">
+            <input
+              id="skill-search"
+              type="text"
+              value={skillQuery}
+              onChange={(e) => setSkillQuery(e.target.value)}
+              placeholder="搜索技能，例如：数据"
+            />
+          </div>
+          {SKILL_GROUPS.map((group) => {
+            const visible = group.items.filter(skillVisible);
+            if (visible.length === 0) return null;
+            return (
+              <div key={group.label} style={{ marginTop: 18 }}>
+                <div className="skill-group-label">
+                  {group.label}<span>{group.hint}</span>
+                </div>
+                <div className="skill-grid">
+                  {visible.map((s) => (
+                    <button
+                      key={s.name}
+                      type="button"
+                      className={`skill-chip ${intake.skills.some((x) => x.name === s.name) ? "selected" : ""}`}
+                      onClick={() => toggleSkill(s.name)}
+                    >
+                      <span className="chip-name">{s.name}</span>
+                      {s.desc && <span className="chip-desc">{s.desc}</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          <div className="skill-add">
+            <input
+              type="text"
+              value={customSkill}
+              onChange={(e) => setCustomSkill(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addCustomSkill();
+                }
+              }}
+              placeholder="没有合适的？自己填一个"
+            />
+            <button type="button" className="btn btn-ghost" onClick={addCustomSkill}>添加</button>
+          </div>
+
+          {intake.skills.length > 0 && (
+            <div style={{ marginTop: 24 }}>
+              <div className="field-label" style={{ marginTop: 0 }}>
+                每项你熟悉到什么程度
+                <span className="field-hint">选「一般」或「不确定」时，请举一个你做过的例子</span>
+              </div>
+              {intake.skills.map((s) => (
+                <div className="skill-row" key={s.id}>
+                  <div className="skill-row-head">
+                    <span className="skill-row-name">{s.name}</span>
+                    <button className="skill-row-remove" onClick={() => toggleSkill(s.name)} aria-label="移除">×</button>
+                  </div>
+                  <div className="fam-group">
+                    {(["熟悉", "一般", "不确定"] as Familiarity[]).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        className={`fam-btn ${s.familiarity === f ? "active" : ""}`}
+                        onClick={() => setFamiliarity(s.id, f)}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  {s.familiarity !== "熟悉" && (
+                    <div className="fam-example">
+                      <VoiceTextarea
+                        key={s.id}
+                        value={s.example}
+                        onChange={(v) => setSkillExample(s.id, v)}
+                        placeholder={`举一个你用「${s.name}」做过的事，当时具体做了什么？`}
+                        rows={2}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {OPEN_QUESTIONS.map((q, i) => {
+            const ans = intake.openAnswers.find((a) => a.question === q);
+            const handleAnswerChange = (next: string) => {
+              const id = ans?.id ?? `ans_${i}_${Date.now()}`;
+              if (ans) setAnswer(ans.id, next);
+              else
+                setIntake((prev) => ({
+                  ...prev,
+                  openAnswers: [
+                    ...prev.openAnswers,
+                    { id, question: q, answer: next, confirmed: false },
+                  ],
+                }));
+              setSaveStatus("");
+            };
+            return (
+              <div className="q-block" key={q}>
+                <div className="q-index">开放题 {i + 1} / {OPEN_QUESTIONS.length}</div>
+                <div className="q-text">{q}</div>
+                <VoiceTextarea
+                  key={i}
+                  value={ans?.answer ?? ""}
+                  onChange={handleAnswerChange}
+                  placeholder="按你真实做过的说，不用润色；也可以直接点下面用讲的"
+                />
+              </div>
+            );
+          })}
+
+          <button
+            className="btn btn-primary btn-block"
+            onClick={() => {
+              handleSave();
+              setStage("assess");
+            }}
+          >
+            保存并进入测一测
+          </button>
+          <div className="save-status">{saveStatus || "内容会自动保存，刷新也不会丢"}</div>
+        </section>
+      )}
+
+      {stage === "assess" && (
+        <section className="card">
+          <span className="section-tag">第 ② 步 · 测一测</span>
+          <h1 className="hero-title">看你能不能在真实场景里用出来</h1>
+          <p className="hero-desc">
+            共 {QUESTIONS.length} 道短题，按你真实想法回答，也可以用语音说。
+            跳过不会判你不会，只会标成「待确认」。
+          </p>
+
+          <div className="q-progress">
+            第 {questionIndex + 1} / {QUESTIONS.length} 题 ·
+            <span className="q-dimension">{QUESTIONS[questionIndex].dimension}</span>
+          </div>
+
+          {(() => {
+            const q = QUESTIONS[questionIndex];
+            const a = currentAnswer(q.id);
+            return (
+              <div className="assess-block">
+                <div className="assess-scenario">{q.scenario}</div>
+                <div className="assess-hint">提示：{q.hint}</div>
+
+                {q.options && (
+                  <div className="choice-group">
+                    {q.options.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`choice-btn ${a.choice === opt.value ? "active" : ""}`}
+                        onClick={() => updateAnswer(q.id, { choice: opt.value, skipped: false })}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <VoiceTextarea
+                  key={q.id}
+                  value={a.answer}
+                  onChange={(v) => updateAnswer(q.id, { answer: v, skipped: false })}
+                  placeholder="说出你的判断和理由；只点不解释只能记录选择，说清依据才能判断能力"
+                />
+
+                <div className="assess-actions">
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      updateAnswer(q.id, { skipped: true });
+                      if (questionIndex < QUESTIONS.length - 1) setQuestionIndex(questionIndex + 1);
+                      else handleAssessmentDone();
+                    }}
+                  >
+                    跳过（标为待确认）
+                  </button>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (questionIndex < QUESTIONS.length - 1) setQuestionIndex(questionIndex + 1);
+                      else handleAssessmentDone();
+                    }}
+                  >
+                    {questionIndex < QUESTIONS.length - 1 ? "下一题" : "生成诊断报告"}
+                  </button>
+                </div>
+                {questionIndex > 0 && (
+                  <button className="link-btn" onClick={() => setQuestionIndex(questionIndex - 1)}>
+                    ← 上一题
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
+          <div className="notice">
+            首版说明：当前判断由本地规则按 rubric 逐档匹配生成，不是 AI 模型判断。
+            每题都写明「为什么这样判断」，你可以点开核对、也可以直接纠正。
+            切换题目会自动停止录音，下一题需要重新点语音按钮。
+          </div>
+        </section>
+      )}
+
+      {stage === "result" && (
+        <section className="card">
+          <span className="section-tag">第 ③ 步 · 看诊断</span>
+          <h1 className="hero-title">你的能力差距报告</h1>
+          <p className="hero-desc">
+            每项都写明岗位要求、你的作答证据、差距和下一项练习。
+            判断只针对这次作答，不代表你的整体水平。
+          </p>
+          <div className="result-summary">
+            {(["已表现", "部分表现", "本次尚未表现", "待确认"] as const).map((s) => (
+              <div className="summary-item" key={s}>
+                <div className={`summary-num status-${s}`}>
+                  {assessment.results.filter((r) => r.status === s).length}
+                </div>
+                <div className="summary-label">{s}</div>
+              </div>
+            ))}
+          </div>
+
+          {assessment.results.map((r, i) => (
+            <div className="result-card" key={r.questionId}>
+              <div className="result-head">
+                <div>
+                  <span className="result-index">能力 {i + 1}</span>
+                  <span className="result-dim">{r.dimension}</span>
+                </div>
+                <span className={`status-badge status-${r.status}`}>{r.status}</span>
+              </div>
+
+              <div className="result-row">
+                <span className="result-key">岗位要求</span>
+                <span className="result-value">{r.jdRequirement}</span>
+              </div>
+              <div className="result-row">
+                <span className="result-key">你的证据</span>
+                <span className="result-value">{r.evidence || "（未作答）"}</span>
+              </div>
+              <div className="result-row">
+                <span className="result-key">差距</span>
+                <span className="result-value">{r.gap}</span>
+              </div>
+              <div className="result-row">
+                <span className="result-key">下一项练习</span>
+                <span className="result-value">{r.nextExercise}</span>
+              </div>
+              {r.corrected && <div className="corrected-tag">你已纠正过这项判断</div>}
+
+              <button
+                className="link-btn"
+                onClick={() => setExpandedResult(expandedResult === r.questionId ? null : r.questionId)}
+              >
+                {expandedResult === r.questionId ? "收起" : "为什么这样判断？"} ▾
+              </button>
+              {expandedResult === r.questionId && (
+                <div className="why-box">
+                  <div className="why-line">
+                    <strong>命中的判据：</strong>{r.rubricMatched}
+                  </div>
+                  {r.signals.length > 0 && (
+                    <div className="why-line">
+                      <strong>命中的信号：</strong>{r.signals.join("；")}
+                    </div>
+                  )}
+                  <div className="why-line">
+                    <strong>判断方式：</strong>
+                    {r.assessedBy === "local-rules" ? "本地规则演示（未接 AI 模型）" : "AI 模型"}
+                  </div>
+                  <button
+                    className="link-btn"
+                    onClick={() => {
+                      setCorrectionFor(correctionFor === r.questionId ? null : r.questionId);
+                      setCorrectionText("");
+                    }}
+                  >
+                    这个判断不对，我要补充
+                  </button>
+                  {correctionFor === r.questionId && (
+                    <div className="correction-box">
+                      <VoiceTextarea
+                        key={r.questionId}
+                        value={correctionText}
+                        onChange={setCorrectionText}
+                        placeholder="说明哪里判断错了、你的真实情况是什么"
+                        rows={2}
+                      />
+                      <button className="btn btn-ghost" onClick={() => handleCorrection(r.questionId)}>
+                        提交纠正
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+
+          <button className="btn btn-primary btn-block" onClick={handleConfirmReport}>
+            {assessment.confirmed ? "报告已确认 ✓" : "确认这份报告"}
+          </button>
+          <div className="save-status">
+            {assessment.confirmed ? "刷新后可回看这份报告" : saveStatus}
+          </div>
+          <div className="plan-entry">
+            <div className="plan-entry-title">第 ④ 步 · 生成学习计划</div>
+            <p className="plan-entry-desc">
+              按诊断结果挑出最该补的能力，结合你每周能投入的时间，生成一份分阶段计划。
+              课程只从已核实的 B 站课程库里选，AI 不能编造链接。
+            </p>
+            <div className="plan-fields">
+              <label className="field-label" htmlFor="weekly-hours">
+                每周可投入（小时）
+                <span className="field-hint">任务总时长会控制在这个预算内</span>
+              </label>
+              <input
+                id="weekly-hours"
+                type="text"
+                inputMode="numeric"
+                value={weeklyHours}
+                onChange={(e) => setWeeklyHours(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                placeholder="例如：3"
+                spellCheck={false}
+              />
+              <label className="field-label" htmlFor="weeks" style={{ marginTop: 12 }}>
+                计划周期（周）
+              </label>
+              <input
+                id="weeks"
+                type="text"
+                inputMode="numeric"
+                value={weeks}
+                onChange={(e) => setWeeks(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                placeholder="例如：6"
+                spellCheck={false}
+              />
+            </div>
+            <button
+              className="btn btn-primary btn-block"
+              onClick={handleGeneratePlan}
+              disabled={planLoading || !assessment.confirmed}
+            >
+              {planLoading ? "正在生成，请稍候…" : "生成我的学习计划"}
+            </button>
+            {!assessment.confirmed && (
+              <div className="progress-note" style={{ textAlign: "center" }}>
+                请先点上方「确认这份报告」，再生成计划
+              </div>
+            )}
+          </div>
+          <button
+            className="link-btn"
+            onClick={() => setStage("assess")}
+          >
+            ← 返回修改作答
+          </button>
+        </section>
+      )}
+
+      {stage === "plan" && plan && (
+        <section className="card">
+          <span className="section-tag">第 ④ 步 · 看计划</span>
+          <h1 className="hero-title">你的分阶段学习计划</h1>
+          <p className="hero-desc">{plan.summary}</p>
+
+          <div className="plan-meta">
+            <div className="plan-meta-item">
+              <span className="plan-meta-num">{plan.weeklyHours}</span>
+              <span className="plan-meta-label">小时 / 周</span>
+            </div>
+            <div className="plan-meta-item">
+              <span className="plan-meta-num">{plan.weeks}</span>
+              <span className="plan-meta-label">周</span>
+            </div>
+            <div className="plan-meta-item">
+              <span className="plan-meta-num">{plan.tasks.length}</span>
+              <span className="plan-meta-label">项任务</span>
+            </div>
+            <div className="plan-meta-item">
+              <span className={`plan-source ${plan.source === "ai" ? "ai" : "local"}`}>
+                {plan.source === "ai" ? "AI 生成" : "本地规则"}
+              </span>
+            </div>
+          </div>
+
+          {planNotice && <div className="notice">{planNotice}</div>}
+
+          {Array.from(new Set(plan.tasks.map((t) => t.week))).map((week) => (
+            <div className="week-block" key={week}>
+              <div className="week-head">第 {week} 周</div>
+              {plan.tasks
+                .filter((t) => t.week === week)
+                .map((task) => (
+                  <div className="task-card" key={task.id}>
+                    <div className="task-head">
+                      <span className="task-dim">{task.dimension}</span>
+                      <span className="task-len">{task.minutes} 分钟 · {task.level}</span>
+                    </div>
+                    <div className="task-reason">{task.reason}</div>
+
+                    {task.courseId === "practice" ? (
+                      <div className="task-practice">
+                        <div className="practice-label">自主练习</div>
+                        <div className="practice-exercise">{task.exercise}</div>
+                      </div>
+                    ) : (
+                      <div className="task-course">
+                        <a href={task.url} target="_blank" rel="noopener noreferrer" className="course-link">
+                          {task.title} ↗
+                        </a>
+                        <div className="course-row">
+                          <span>UP 主</span><span>{task.owner}</span>
+                        </div>
+                        <div className="course-row">
+                          <span>起始章节</span><span>{task.verifiedChapter}</span>
+                        </div>
+                        <div className="course-row">
+                          <span>核验日期</span><span>{task.verifiedAt} · 已通过 B 站接口核实</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {task.exercise && task.courseId !== "practice" && (
+                      <div className="task-exercise">配套练习：{task.exercise}</div>
+                    )}
+
+                    {task.feedbackCount > 0 && (
+                      <div className="task-adjusted">已按你的反馈调整 {task.feedbackCount} 次</div>
+                    )}
+
+                    <div className="task-feedback">
+                      {feedbackFor === task.id ? (
+                        <div className="feedback-box">
+                          <VoiceTextarea
+                            key={task.id}
+                            value={feedbackText}
+                            onChange={setFeedbackText}
+                            placeholder="说说哪里不合适，比如：废话太多、太难了、想要更基础的、这个用不上"
+                            rows={2}
+                          />
+                          <div className="feedback-actions">
+                            <button
+                              className="btn btn-ghost"
+                              onClick={() => { setFeedbackFor(null); setFeedbackText(""); }}
+                            >
+                              取消
+                            </button>
+                            <button
+                              className="btn btn-primary"
+                              onClick={() => handleSwap(task.id)}
+                              disabled={!feedbackText.trim() || swappingTask === task.id}
+                            >
+                              {swappingTask === task.id ? "正在调整…" : "提交反馈并换课"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          className="link-btn"
+                          onClick={() => { setFeedbackFor(task.id); setFeedbackText(""); }}
+                        >
+                          这门不合适？说一句，当场换一门 ▸
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          ))}
+
+          {plan.feedbacks.length > 0 && (
+            <div className="feedback-history">
+              <div className="feedback-history-title">你的反馈记录</div>
+              {plan.feedbacks.map((f) => (
+                <div className="feedback-item" key={f.id}>
+                  <div className="feedback-item-text">「{f.text}」</div>
+                  <div className="feedback-item-result">
+                    {f.action === "swap" ? "已换课" : f.action === "practice" ? "改为自主练习" : "保留原课"}
+                    {f.source === "local-rules" ? " · 本地规则" : " · AI"} · {f.reason}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button className="btn btn-primary btn-block" onClick={handleConfirmPlan}>
+            {plan.confirmed ? "计划已确认 ✓" : "确认这份计划"}
+          </button>
+          <div className="save-status">
+            {plan.confirmed ? "刷新后可回看这份计划与反馈历史" : "确认后保存，下次进入可直接查看"}
+          </div>
+          <div className="plan-foot-actions">
+            <button className="link-btn" onClick={() => setStage("result")}>← 返回诊断报告</button>
+            <button className="link-btn" onClick={handleGeneratePlan} disabled={planLoading}>
+              {planLoading ? "重新生成中…" : "按当前反馈重新生成计划 ↻"}
+            </button>
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}
