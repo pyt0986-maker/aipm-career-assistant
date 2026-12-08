@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+// plan.ts 里有无扩展名的值导入（"./courses"），Node 的 ESM 解析不认。
+// 用 TypeScript 转成 CommonJS 再注入依赖，测的仍是同一份源码。
+function load(rel, deps = {}) {
+  const src = fs.readFileSync(path.join(root, rel), "utf8");
+  const js = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const mod = { exports: {} };
+  const require = (id) => (id in deps ? deps[id] : {});
+  new Function("module", "exports", "require", js)(mod, mod.exports, require);
+  return mod.exports;
+}
+
+const courses = load("lib/courses.ts");
+const plan = load("lib/plan.ts", { "./courses": courses, "./assess": {} });
+
+function task(id, minutes) {
+  return {
+    id,
+    questionId: "q1",
+    dimension: "理解需求",
+    week: 1,
+    courseId: "course_research_basic",
+    title: "标题",
+    url: "https://www.bilibili.com/video/BV1oa411W7EC",
+    owner: "UP",
+    verifiedChapter: "章节",
+    verifiedAt: "2026-12-08",
+    minutes,
+    level: "入门",
+    pace: "平缓",
+    reason: "理由",
+    exercise: "练习",
+    source: "local-rules",
+    feedbackCount: 0,
+  };
+}
+
+test("最后一周放不下时不再堆任务，明确标为超出预算", () => {
+  const out = plan.distributeWeeks([task("a", 40), task("b", 40)], 1, 1);
+  assert.equal(out[0].overBudget, undefined);
+  assert.equal(out[1].week, 1);
+  assert.equal(out[1].overBudget, true);
+});
+
+test("周期充足时不标记超出，且每周不超过预算", () => {
+  const out = plan.distributeWeeks([task("a", 40), task("b", 40), task("c", 30)], 1, 6);
+  const byWeek = {};
+  for (const t of out) byWeek[t.week] = (byWeek[t.week] ?? 0) + t.minutes;
+  for (const [w, mins] of Object.entries(byWeek)) {
+    assert.ok(mins <= 60, `第 ${w} 周 ${mins} 分钟超过 60 分钟预算`);
+  }
+  assert.equal(out.some((t) => t.overBudget), false);
+});
+
+test("单个任务就超过整周预算时也标出来", () => {
+  const out = plan.distributeWeeks([task("big", 90)], 1, 4);
+  assert.equal(out[0].overBudget, true);
+});
+
+test("本地计划周期不够时，摘要如实说明放不下", () => {
+  const results = [
+    { questionId: "q1", dimension: "理解需求", status: "本次尚未表现", gap: "g", nextExercise: "e" },
+    { questionId: "q2", dimension: "判断优先级", status: "部分表现", gap: "g", nextExercise: "e" },
+    { questionId: "q3", dimension: "写清方案", status: "部分表现", gap: "g", nextExercise: "e" },
+    { questionId: "q4", dimension: "验证效果", status: "本次尚未表现", gap: "g", nextExercise: "e" },
+  ];
+  const local = plan.buildLocalPlan({ weeklyHours: 1, weeks: 1, results });
+  const total = local.tasks.reduce((n, t) => n + t.minutes, 0);
+
+  assert.ok(total > 60, "构造的计划应当超出一周预算");
+  assert.ok(local.tasks.some((t) => t.overBudget), "应当有任务被标记超出预算");
+  assert.ok(local.summary.includes("放不进当前周期"), "摘要要如实说明，不能声称预算内");
+});

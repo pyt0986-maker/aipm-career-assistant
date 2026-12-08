@@ -26,6 +26,10 @@ export interface AssessmentResult {
   signals: string[];
   skipped: boolean;
   corrected: boolean;
+  /** 用户纠正前的判断，用来告诉用户「哪一项变了」 */
+  previousStatus?: QuestionStatus;
+  /** 用户提交的纠正说明原文 */
+  correctionNote?: string;
   assessedBy: "local-rules" | "ai-model";
 }
 
@@ -270,5 +274,29 @@ export function assessAnswer(
     rubricMatched,
     gap: gapFor(status, question),
     signals,
+  };
+}
+
+/**
+ * 用户补充说明后重判：把纠正文本并进原答案，重新走一次完整评分。
+ *
+ * 纠正必须能改变状态、差距和下一项练习——否则「可以纠正」只是装饰，
+ * 用户看到「已纠正」却发现判断没动，比不能纠正更糟。
+ */
+export function reassessWithCorrection(
+  question: Question,
+  originalAnswer: string,
+  choice: string | undefined,
+  note: string,
+  previousStatus: QuestionStatus
+): AssessmentResult {
+  const combined = [originalAnswer ?? "", note]
+    .filter((s) => s.trim())
+    .join("\n");
+  return {
+    ...assessAnswer(question, combined, choice, false),
+    corrected: true,
+    correctionNote: note.trim(),
+    previousStatus,
   };
 }

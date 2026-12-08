@@ -44,6 +44,8 @@ export interface PlanTask {
   source: PlanSource;
   /** 用户是否对这条任务提过反馈 */
   feedbackCount: number;
+  /** 该任务放不下当前周期的时长预算——界面要如实提示，不能偷偷塞进去 */
+  overBudget?: boolean;
 }
 
 export interface PlanFeedbackRecord {
@@ -223,16 +225,11 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   const targets = focus.length > 0 ? focus : ranked;
 
   const weeklyMinutes = req.weeklyHours * 60;
-  const perWeek = Math.max(1, Math.floor(weeklyMinutes / 40)); // 单任务约 40 分钟
-  const tasks: PlanTask[] = [];
-  let week = 1;
-  let usedThisWeek = 0;
-  const perWeekTasks: PlanTask[][] = [[]];
 
-  targets.forEach((r, i) => {
+  const tasks: PlanTask[] = targets.map((r, i) => {
     const candidates = coursesForDimension(r.questionId);
     const course = candidates[i % Math.max(1, candidates.length)];
-    const base = {
+    return hydrateTask({
       id: `task_${r.questionId}_${i}`,
       questionId: r.questionId,
       dimension: r.dimension,
@@ -243,30 +240,28 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
         : `这项本次判为「${r.status}」。目前没有核实的对口课，先用自主练习补上。`,
       exercise: r.nextExercise,
       source: "local-rules" as PlanSource,
-    };
-    const task = hydrateTask(base);
-    if (usedThisWeek >= weeklyMinutes || perWeekTasks[week - 1].length >= perWeek) {
-      week = Math.min(week + 1, req.weeks);
-      perWeekTasks[week - 1] = perWeekTasks[week - 1] ?? [];
-      usedThisWeek = 0;
-    }
-    task.week = week;
-    usedThisWeek += task.minutes;
-    perWeekTasks[week - 1].push(task);
-    tasks.push(task);
+    });
   });
 
-  const totalWeeks = Math.max(1, Math.min(req.weeks, week));
+  // 与 AI 路径共用同一套排期，避免两条路径算出不同的周次
+  const scheduled = distributeWeeks(tasks, req.weeklyHours, req.weeks);
+  const lastWeek = scheduled.reduce((m, t) => Math.max(m, t.week), 1);
+  const overCount = scheduled.filter((t) => t.overBudget).length;
+  const targetText = targets.map((t) => t.dimension).join("、");
+
   return {
     id: `plan_${Date.now()}`,
     createdAt: new Date().toISOString(),
     weeklyHours: req.weeklyHours,
-    weeks: totalWeeks,
-    tasks,
+    weeks: Math.max(1, Math.min(req.weeks, lastWeek)),
+    tasks: scheduled,
     feedbacks: [],
     confirmed: false,
     source: "local-rules",
-    summary: `按诊断结果，先补 ${targets.map((t) => t.dimension).join("、")}。每周约 ${req.weeklyHours} 小时，任务在预算内分配。`,
+    summary:
+      overCount > 0
+        ? `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。`
+        : `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，任务在预算内分配。`,
   };
 }
 
@@ -278,11 +273,19 @@ export function distributeWeeks(tasks: PlanTask[], weeklyHours: number, weeks: n
   let used = 0;
   return tasks.map((task) => {
     if (used > 0 && used + task.minutes > weeklyMinutes) {
-      week = Math.min(week + 1, maxWeek);
-      used = 0;
+      if (week < maxWeek) {
+        week += 1;
+        used = 0;
+      } else {
+        // 最后一周也放不下。以前这里会把已用分钟清零再塞进同一周，
+        // 用户说「我只有一小时」却拿到 80 分钟的任务。现在如实标记超出，交给界面提示。
+        return { ...task, week, overBudget: true };
+      }
     }
+    // 单个任务本身就超过整周预算
+    const over = used === 0 && task.minutes > weeklyMinutes;
     used += task.minutes;
-    return { ...task, week };
+    return over ? { ...task, week, overBudget: true } : { ...task, week };
   });
 }
 

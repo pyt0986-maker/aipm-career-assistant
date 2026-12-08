@@ -118,6 +118,13 @@ export async function POST(req: NextRequest) {
     weeks
   );
 
+  // 摘要可以交给 AI 写，但「是否超出时长预算」是程序算出来的事实，
+  // 不能由模型声称——它看不到实际排期结果。
+  const aiSummary = String(
+    output.summary || `按诊断结果，优先补 ${tasks.map((t) => t.dimension).join("、")}。`
+  ).slice(0, 200);
+  const overCount = tasks.filter((t) => t.overBudget).length;
+
   return NextResponse.json({
     plan: {
       id: `plan_${Date.now()}`,
@@ -128,7 +135,10 @@ export async function POST(req: NextRequest) {
       feedbacks: [],
       confirmed: false,
       source: "ai",
-      summary: String(output.summary || `按诊断结果，优先补 ${tasks.map((t) => t.dimension).join("、")}。`).slice(0, 200),
+      summary:
+        overCount > 0
+          ? `${aiSummary}（另外：有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。）`.slice(0, 260)
+          : aiSummary,
     },
     degraded: null,
   });

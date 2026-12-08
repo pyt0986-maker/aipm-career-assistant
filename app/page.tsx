@@ -21,7 +21,7 @@ import {
   type AssessmentState,
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
-import { assessAnswer } from "@/lib/assess";
+import { assessAnswer, reassessWithCorrection } from "@/lib/assess";
 import type { LearningPlan, PlanTask, SwapAction } from "@/lib/plan";
 
 /**
@@ -314,21 +314,31 @@ export default function Home() {
   }
 
   function handleCorrection(questionId: string) {
-    if (!correctionText.trim()) return;
+    const note = correctionText.trim();
+    if (!note || !user) return;
+    const question = QUESTIONS.find((q) => q.id === questionId);
+    const answer = assessment.answers.find((a) => a.questionId === questionId);
+    const before = assessment.results.find((r) => r.questionId === questionId);
+    if (!question || !before) return;
+
+    // 纠正不能只是往证据里追加一句话：并进原答案重新判一次，
+    // 让能力状态、差距和下一项练习一起跟着变，否则「可以纠正」只是装饰。
+    const reassessed = reassessWithCorrection(
+      question,
+      answer?.answer ?? "",
+      answer?.choice,
+      note,
+      before.previousStatus ?? before.status
+    );
+
     const next = {
       ...assessment,
       results: assessment.results.map((r) =>
-        r.questionId === questionId
-          ? {
-              ...r,
-              corrected: true,
-              evidence: `${r.evidence}\n\n【我的纠正】${correctionText.trim()}`,
-            }
-          : r
+        r.questionId === questionId ? reassessed : r
       ),
     };
     setAssessment(next);
-    if (user) saveAssessment(user.userId, next);
+    saveAssessment(user.userId, next);
     setCorrectionFor(null);
     setCorrectionText("");
   }
@@ -774,7 +784,13 @@ export default function Home() {
                 <span className="result-key">下一项练习</span>
                 <span className="result-value">{r.nextExercise}</span>
               </div>
-              {r.corrected && <div className="corrected-tag">你已纠正过这项判断</div>}
+              {r.corrected && (
+                <div className="corrected-tag">
+                  {r.previousStatus && r.previousStatus !== r.status
+                    ? `你补充说明后，这项判断已由「${r.previousStatus}」改为「${r.status}」，差距和下一项练习已一起更新。`
+                    : `你已补充说明，这项判断仍是「${r.status}」——补充的内容还不够构成新的证据。`}
+                </div>
+              )}
 
               <button
                 className="link-btn"
@@ -913,11 +929,24 @@ export default function Home() {
 
           {planNotice && <div className="notice">{planNotice}</div>}
 
-          {Array.from(new Set(plan.tasks.map((t) => t.week))).map((week) => (
+          {Array.from(new Set(plan.tasks.map((t) => t.week))).map((week) => {
+            const weekTasks = plan.tasks.filter((t) => t.week === week);
+            const weekMinutes = weekTasks.reduce((n, t) => n + t.minutes, 0);
+            const budgetMinutes = Math.round(plan.weeklyHours * 60);
+            const overBudget = weekMinutes > budgetMinutes;
+            return (
             <div className="week-block" key={week}>
-              <div className="week-head">第 {week} 周</div>
-              {plan.tasks
-                .filter((t) => t.week === week)
+              <div className="week-head">
+                第 {week} 周
+                <span className="week-budget">{weekMinutes} / {budgetMinutes} 分钟</span>
+              </div>
+              {overBudget && (
+                <div className="week-over">
+                  这周排了 {weekMinutes} 分钟，比你给的 {budgetMinutes} 分钟多 {weekMinutes - budgetMinutes} 分钟。
+                  把计划周期调长一点，或者这周只做其中一项。
+                </div>
+              )}
+              {weekTasks
                 .map((task) => (
                   <div className="task-card" key={task.id}>
                     <div className="task-head">
@@ -994,7 +1023,8 @@ export default function Home() {
                   </div>
                 ))}
             </div>
-          ))}
+            );
+          })}
 
           {plan.feedbacks.length > 0 && (
             <div className="feedback-history">
