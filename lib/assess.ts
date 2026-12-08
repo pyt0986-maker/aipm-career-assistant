@@ -129,6 +129,14 @@ const SIGNAL_GROUPS: Record<string, SignalGroup[]> = {
   ],
 };
 
+// 只在整段回答都由犹豫或猜选组成时弃判，保留带具体理由的作答。
+function hasOnlyUncertainty(answer: string): boolean {
+  const clauses = answer.split(/[，,。.!！?？、；;\s]+/u).filter(Boolean);
+  return clauses.length > 0 && clauses.every((clause) =>
+    /^(?:我)?(?:也|还|是)?(?:不(?:太|怎么)?(?:确定|清楚|知道)(?:为什么|原因|选哪[个项])?|没(?:有)?把握|(?:随便|随机|瞎|蒙|猜)(?:选|猜|蒙)?(?:了)?(?:的|一个)?|选[AB])$/iu.test(clause)
+  );
+}
+
 function countHits(answer: string, group: SignalGroup): number {
   return group.patterns.reduce((n, p) => n + (p.test(answer) ? 1 : 0), 0);
 }
@@ -179,7 +187,8 @@ export function assessAnswer(
   // 跳过 → 待确认（不判作零基础）
   // 选择题只要有选项就是有效证据，不受字数门槛限制
   const hasChoice = Boolean(choice);
-  if (skipped || (text.length < 8 && !hasChoice)) {
+  const uncertainChoice = question.id === "q5" && (!text || hasOnlyUncertainty(text));
+  if (skipped || uncertainChoice || (text.length < 8 && !hasChoice)) {
     return {
       ...base,
       status: "待确认",
@@ -197,7 +206,8 @@ export function assessAnswer(
   // 若解释中明确说"规则固定不该用 AI"，反而说明场景判断到位 → 已表现。
   if (question.id === "q5") {
     // 选 B 但明确说出「这是确定规则、不该用 AI」——本身说明场景判断到位，先走高等级匹配
-    const knowsDeterministic = /规则|固定|确定|算错|不该|不适合|精确|不该用|没必要/.test(text);
+    const knowsDeterministic = /(?:固定|明确|确定)的?(?:表格|规则|公式)|(?:规则|公式)(?:是|很)?(?:固定|明确|确定)/.test(text)
+      && /(?:不该|不应|不用|无需|不必|没必要|不适合)(?:使用|用|让|交给)?\s*AI|(?:按|用)(?:固定)?(?:公式|规则)(?:核对|计算|检查)/i.test(text);
     const bWithReason = choice === "B" && knowsDeterministic;
     if (bWithReason) {
       // 选 B 并说明理由——正确识别了「规则明确的任务不该用 AI」，场景判断到位
