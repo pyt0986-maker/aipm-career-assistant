@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from "react";
 /**
  * 语音输入：使用浏览器原生 Web Speech API（Chrome / Edge 支持良好）。
  * - 免费，不需要 API 密钥，不需要后端
- * - 音频直接送浏览器识别服务，本项目接触不到原音，天然满足「不留存原音」
+ * - 音频由浏览器直接送它自己的识别服务（Chrome / Edge 分别对应各自的云端），
+ *   本项目不接触、不保存音频——但「识别服务是否留存」取决于浏览器厂商，本项目无法证明。
+ *   所以对外只能说「本项目不保存音频」，不要说「不留存原音」。
  * - 识别出的文字填进输入框，可修改、可删除；不支持或权限被拒时只保留打字
  */
 type RecognitionResult = { isFinal: boolean; 0?: { transcript: string } };

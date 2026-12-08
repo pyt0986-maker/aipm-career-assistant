@@ -37,6 +37,15 @@ npm run dev
 
 打开 http://localhost:3000。
 
+## 测试
+
+```bash
+npm test          # 18 项：第 5 题判分边界、纠正后重判、计划时长预算
+npm run typecheck # tsc --noEmit
+```
+
+测试直接跑 `.ts` 源码（Node 22+ 的类型剥离），不额外引入测试框架。
+
 ## 目录
 
 ```
