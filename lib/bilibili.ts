@@ -15,12 +15,14 @@ const HEADERS = {
 };
 
 const BAD_TITLE =
-  /学完即就业|包就业|内部版|籽料|资料自取|免费领|领取资料|加群|公众号|助教|私聊|加微|微信|QQ群|副业|接单|赚钱|训练营|报名|试听|2026必看|全网最|B站强推|三天精通|七天精通|速成|一刀不剪|合集领取|白嫖|零基础.*就业|转行.*必看|点击.*获取/i;
+  /学完即就业|包就业|内部版|籽料|资料自取|免费领|领取资料|加群|公众号|助教|私聊|加微|微信|QQ群|副业|接单|赚钱|训练营|报名|试听|2026必看|2027最新|全网最|B站强推|三天精通|七天精通|速成|速通|一刀不剪|合集领取|白嫖|全\d+集|最新完整版|草履虫|公认最好|一键|保姆级|喂饭级|年薪\d+W|花冤枉钱|效率提升100倍|零基础.*就业|转行.*必看|点击.*获取/i;
 const BAD_DESC = /公众号|助教|加群|领取资料|加微|微信|QQ群|私信|课程资料|获取视频文档/;
 
 interface SearchRow {
   bvid?: string;
   title?: string;
+  author?: string;
+  pubdate?: number;
   duration?: string | number;
   play?: number;
   description?: string;
@@ -54,10 +56,33 @@ function durationMinutes(raw: unknown): number {
   return (Number(s) || 0) / 60;
 }
 
-async function apiJson<T>(url: string, timeoutMs = 6000): Promise<T | null> {
+/** B 站 view 接口对无 cookie 的请求可能返回 412；先取一次站点 cookie 复用 */
+let siteCookie = "";
+async function bilibiliCookie(): Promise<string> {
+  if (siteCookie) return siteCookie;
   try {
-    const res = await fetch(url, {
+    const r = await fetch("https://www.bilibili.com/", {
       headers: HEADERS,
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    const raw = r.headers.get("set-cookie") ?? "";
+    siteCookie = raw
+      .split(/,\s*/)
+      .map((s) => s.split(";")[0].trim())
+      .filter((s) => /^(buvid3|buvid4|b_nut)=/.test(s))
+      .join("; ");
+  } catch {
+    siteCookie = "";
+  }
+  return siteCookie;
+}
+
+async function apiJson<T>(url: string, timeoutMs = 12000): Promise<T | null> {
+  try {
+    const cookie = await bilibiliCookie();
+    const res = await fetch(url, {
+      headers: { ...HEADERS, ...(cookie ? { Cookie: cookie } : {}) },
       signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
     });
@@ -125,7 +150,7 @@ async function bvidsFromSearchPage(keyword: string): Promise<string[]> {
     const url = `https://search.bilibili.com/all?keyword=${encodeURIComponent(keyword)}`;
     const res = await fetch(url, {
       headers: HEADERS,
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(12000),
       cache: "no-store",
     });
     if (!res.ok) return [];
@@ -134,6 +159,48 @@ async function bvidsFromSearchPage(keyword: string): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * view 接口被风控（412）时的降级：直接用 B 站搜索接口返回的真实字段建课程。
+ * 不编造任何内容；拿不到 P1 章节就用标题占位，并在 matchBasis 里如实说明。
+ */
+function courseFromSearchRow(r: SearchRow, skill: string): Course | null {
+  const title = clean(r.title);
+  const owner = clean(r.author);
+  if (!r.bvid || !title || !owner) return null;
+  if (BAD_TITLE.test(title) || BAD_DESC.test(clean(r.description))) return null;
+  return {
+    id: `live_${r.bvid}`,
+    title,
+    url: `https://www.bilibili.com/video/${r.bvid}`,
+    owner,
+    dimensions: [],
+    skills: [skill],
+    matchBasis: "用户补充的技能：字段来自 B 站搜索接口实时返回；视频详情接口受限，未取 P1 章节。",
+    verifiedChapter: title,
+    verifiedAt: new Date().toISOString().slice(0, 10),
+    publishedAt: dateOf(r.pubdate),
+    episodeCount: 1,
+    minutes: Math.round(durationMinutes(r.duration ?? 0)) || undefined,
+    level: "入门",
+    pace: "紧凑",
+    live: true,
+  };
+}
+
+/**
+ * 服务端会话缓存：/api/courses/search 已核实过的课程先记下来，
+ * 生成计划时前端只回传 bvid，服务端从这里取回同一份对象。
+ * 这样即使 view 接口被风控，也不必信任前端传来的标题/链接。
+ */
+const remembered = new Map<string, Course>();
+export function rememberCourses(list: Course[]): void {
+  for (const c of list) if (c?.id) remembered.set(c.id, c);
+}
+export function getRememberedCourse(bvid: string, skill: string): Course | null {
+  const c = remembered.get(`live_${bvid}`);
+  return c && (c.skills ?? []).includes(skill) ? c : null;
 }
 
 /** 复核单个 BV 号：前端传来的课程一律重新核实，防止伪造字段 */
@@ -194,7 +261,11 @@ export async function searchVerifiedCourses(
     const d = await apiJson<{ data?: ViewData }>(
       `https://api.bilibili.com/x/web-interface/view?bvid=${r.bvid}`
     );
-    const course = d?.data ? toCourse(d.data, skill) : null;
+    const course = d?.data
+      ? toCourse(d.data, skill)
+      : r.fallbackKeyword
+        ? null
+        : courseFromSearchRow(r, skill);
     // HTML 兜底只拿到 BV 号，核实后要确认标题确实与搜索词相关，避免塞进无关视频
     if (r.fallbackKeyword && course) {
       const core = r.fallbackKeyword.split(/\s+/)[0].slice(0, 12);

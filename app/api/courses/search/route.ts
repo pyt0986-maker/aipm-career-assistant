@@ -10,7 +10,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { callDeepSeekJSON, hasApiKey } from "@/lib/deepseek";
-import { searchVerifiedCourses } from "@/lib/bilibili";
+import { rememberCourses, searchVerifiedCourses } from "@/lib/bilibili";
 
 export const runtime = "nodejs";
 
@@ -48,6 +48,36 @@ export async function POST(req: NextRequest) {
   }
 
   const courses = await searchVerifiedCourses(skill, keywords, 3);
+  // 记下这次核实过的课程，生成计划时前端只回传 BV 号即可复用，不必再受 view 接口风控影响
+  rememberCourses(courses);
+
+  // 诊断入口（?debug=1）：确认部署环境到 B 站各端点的连通性，正常请求不会走这里
+  if (req.nextUrl.searchParams.get("debug") === "1") {
+    const probe: Record<string, string> = {};
+    const targets: [string, string][] = [
+      ["searchApi", "https://api.bilibili.com/x/web-interface/wbi/search/type?search_type=video&keyword=Excel"],
+      ["view", "https://api.bilibili.com/x/web-interface/view?bvid=BV1ME411T7xY"],
+      ["searchPage", "https://search.bilibili.com/all?keyword=Excel"],
+    ];
+    for (const [k, u] of targets) {
+      try {
+        const r = await fetch(u, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+            Referer: "https://www.bilibili.com/",
+          },
+          signal: AbortSignal.timeout(14000),
+          cache: "no-store",
+        });
+        const t = await r.text();
+        probe[k] = `${r.status} bytes=${t.length} ${t.slice(0, 70)}`;
+      } catch (e) {
+        probe[k] = "ERR " + (e instanceof Error ? e.message : String(e));
+      }
+    }
+    return NextResponse.json({ skill, keywords, aiExpanded, found: courses.length, probe });
+  }
+
   return NextResponse.json({
     skill,
     keywords,

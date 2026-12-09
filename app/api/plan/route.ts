@@ -9,8 +9,8 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { callDeepSeekJSON, hasApiKey } from "@/lib/deepseek";
-import { registerCourses, type Course } from "@/lib/courses";
-import { verifyCourseByBvid } from "@/lib/bilibili";
+import { coursesForSkill, registerCourses, type Course } from "@/lib/courses";
+import { getRememberedCourse, searchVerifiedCourses, verifyCourseByBvid } from "@/lib/bilibili";
 import {
   buildLocalPlan,
   courseSummaryForPrompt,
@@ -67,11 +67,26 @@ export async function POST(req: NextRequest) {
   // 核实通过才注册进课程库——不信任前端传来的标题/链接，避免伪造课程。
   if (Array.isArray(body.extraCourses) && body.extraCourses.length) {
     const verified = await Promise.all(
-      body.extraCourses.slice(0, 8).map((x) =>
-        verifyCourseByBvid(String(x?.bvid ?? ""), String(x?.skill ?? ""))
-      )
+      body.extraCourses.slice(0, 8).map(async (x) => {
+        const bvid = String(x?.bvid ?? "");
+        const skill = String(x?.skill ?? "");
+        // 优先重新核实；详情接口被风控时，复用本次会话里服务端自己搜到并核实过的那份
+        return (await verifyCourseByBvid(bvid, skill)) ?? getRememberedCourse(bvid, skill);
+      })
     );
     registerCourses(verified.filter(Boolean) as Course[]);
+  }
+
+  // 预设课程库里没有对口课的自定义技能：服务端自己实时找课并注册。
+  // 不依赖前端传来的课程字段（前端那一步只用于即时提示），避免详情接口被风控时整条链路失效。
+  const unknownSkills = (body.skills ?? [])
+    .filter((s) => s?.name?.trim() && coursesForSkill(s.name.trim()).length === 0)
+    .slice(0, 3);
+  if (unknownSkills.length) {
+    const batches = await Promise.all(
+      unknownSkills.map((s) => searchVerifiedCourses(s.name.trim(), [], 2))
+    );
+    registerCourses(batches.flat());
   }
 
   // 无论 AI 是否可用，先准备本地计划作为兜底
