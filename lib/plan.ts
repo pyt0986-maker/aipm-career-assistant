@@ -67,6 +67,7 @@ export interface LearningPlan {
   weeklyHours: number;
   weeks: number;
   tasks: PlanTask[];
+  backlog?: PlanTask[];
   feedbacks: PlanFeedbackRecord[];
   confirmed: boolean;
   source: PlanSource;
@@ -244,17 +245,16 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   });
 
   // 与 AI 路径共用同一套排期，避免两条路径算出不同的周次
-  const scheduled = distributeWeeks(tasks, req.weeklyHours, req.weeks);
-  const lastWeek = scheduled.reduce((m, t) => Math.max(m, t.week), 1);
-  const overCount = scheduled.filter((t) => t.overBudget).length;
+  const schedule = scheduleTasks(tasks, req.weeklyHours, req.weeks);
+  const overCount = schedule.backlog.length;
   const targetText = targets.map((t) => t.dimension).join("、");
 
   return {
     id: `plan_${Date.now()}`,
     createdAt: new Date().toISOString(),
     weeklyHours: req.weeklyHours,
-    weeks: Math.max(1, Math.min(req.weeks, lastWeek)),
-    tasks: scheduled,
+    weeks: req.weeks,
+    ...schedule,
     feedbacks: [],
     confirmed: false,
     source: "local-rules",
@@ -267,26 +267,26 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
 
 /** 按每周时长预算把任务分到各周——这是计算，由程序做，AI 不参与 */
 export function distributeWeeks(tasks: PlanTask[], weeklyHours: number, weeks: number): PlanTask[] {
-  const weeklyMinutes = Math.max(30, Math.round(weeklyHours * 60));
-  const maxWeek = Math.max(1, weeks);
-  let week = 1;
-  let used = 0;
-  return tasks.map((task) => {
-    if (used > 0 && used + task.minutes > weeklyMinutes) {
-      if (week < maxWeek) {
-        week += 1;
-        used = 0;
-      } else {
-        // 最后一周也放不下。以前这里会把已用分钟清零再塞进同一周，
-        // 用户说「我只有一小时」却拿到 80 分钟的任务。现在如实标记超出，交给界面提示。
-        return { ...task, week, overBudget: true };
+  const budget = Math.round(weeklyHours * 60);
+  const used: number[] = [];
+  return tasks.map(({ overBudget: _oldFlag, ...task }) => {
+    for (let index = 0; index < weeks && task.minutes <= budget; index++) {
+      const total = (used[index] ?? 0) + task.minutes;
+      if (total <= budget) {
+        used[index] = total;
+        return { ...task, week: index + 1 };
       }
     }
-    // 单个任务本身就超过整周预算
-    const over = used === 0 && task.minutes > weeklyMinutes;
-    used += task.minutes;
-    return over ? { ...task, week, overBudget: true } : { ...task, week };
+    return { ...task, week: 0, overBudget: true };
   });
+}
+
+export function scheduleTasks(candidates: PlanTask[], weeklyHours: number, weeks: number) {
+  const ranked = distributeWeeks(candidates, weeklyHours, weeks);
+  return {
+    tasks: ranked.filter(task => !task.overBudget),
+    backlog: ranked.filter(task => task.overBudget),
+  };
 }
 
 /** 供服务端 prompt 使用的课程摘要——只给已核实字段，AI 无法凭空引用 */

@@ -42,3 +42,11 @@ test("纠正说明原文与纠正前的判断都保留，可回看", () => {
   assert.equal(after.previousStatus, "已表现");
   assert.equal(after.corrected, true);
 });
+
+test("撤回证据后不沿用原来的能力结论", () => {
+  const r = reassessWithCorrection(q1, "先问用户卡在哪一步", undefined, "那是同事的工作", "已表现", "withdraw");
+  assert.equal(r.status, "待确认");
+  assert.equal(r.evidence, "");
+  assert.deepEqual(r.signals, []);
+  assert.equal(r.correctionNote, "那是同事的工作");
+});

@@ -277,24 +277,22 @@ export function assessAnswer(
   };
 }
 
-/**
- * 用户补充说明后重判：把纠正文本并进原答案，重新走一次完整评分。
- *
- * 纠正必须能改变状态、差距和下一项练习——否则「可以纠正」只是装饰，
- * 用户看到「已纠正」却发现判断没动，比不能纠正更糟。
- */
+/** 撤回后等待新证据；替换时仅使用新作答。 */
 export function reassessWithCorrection(
   question: Question,
   originalAnswer: string,
   choice: string | undefined,
   note: string,
-  previousStatus: QuestionStatus
+  previousStatus: QuestionStatus,
+  mode: "append" | "replace" | "withdraw" = "append"
 ): AssessmentResult {
-  const combined = [originalAnswer ?? "", note]
-    .filter((s) => s.trim())
-    .join("\n");
+  const evidence = mode === "append" ? [originalAnswer, note].filter(Boolean).join("\n") : note;
+  const result = mode === "withdraw"
+    ? assessAnswer(question, "")
+    : assessAnswer(question, evidence, mode === "append" ? choice : undefined);
   return {
-    ...assessAnswer(question, combined, choice, false),
+    ...result,
+    nextExercise: result.status === "待确认" ? "请举一个自己亲手完成的例子，说明你具体做了哪一步。" : result.nextExercise,
     corrected: true,
     correctionNote: note.trim(),
     previousStatus,

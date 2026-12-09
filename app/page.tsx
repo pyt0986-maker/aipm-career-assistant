@@ -22,6 +22,7 @@ import {
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection } from "@/lib/assess";
+import { scheduleTasks } from "@/lib/plan";
 import type { LearningPlan, PlanTask, SwapAction } from "@/lib/plan";
 
 /**
@@ -122,6 +123,7 @@ export default function Home() {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [expandedResult, setExpandedResult] = useState<string | null>(null);
   const [correctionFor, setCorrectionFor] = useState<string | null>(null);
+  const [correctionMode, setCorrectionMode] = useState<"withdraw" | "replace" | "append">("replace");
   const [correctionText, setCorrectionText] = useState("");
 
   // ---------- 第 ④ 步：看计划 ----------
@@ -144,7 +146,7 @@ export default function Home() {
       const saved = getAssessment(session.userId);
       setAssessment(saved);
       const savedPlan = getPlan(session.userId);
-      setPlan(savedPlan);
+      setPlan(savedPlan && !savedPlan.backlog ? { ...savedPlan, ...scheduleTasks(savedPlan.tasks, savedPlan.weeklyHours, savedPlan.weeks) } : savedPlan);
       if (savedPlan) {
         setWeeklyHours(String(savedPlan.weeklyHours));
         setWeeks(String(savedPlan.weeks));
@@ -283,6 +285,8 @@ export default function Home() {
       const next = { ...existing, ...patch };
       return {
         ...prev,
+        results: prev.results.filter(r => r.questionId !== questionId),
+        confirmed: false,
         answers: prev.answers.some((a) => a.questionId === questionId)
           ? prev.answers.map((a) => (a.questionId === questionId ? next : a))
           : [...prev.answers, next],
@@ -297,7 +301,7 @@ export default function Home() {
       const result = assessAnswer(q, a.answer, a.choice, a.skipped);
       // 保留用户已纠正过的标记
       const prior = assessment.results.find((r) => r.questionId === q.id);
-      return prior?.corrected ? { ...result, corrected: true } : result;
+      return prior?.corrected ? prior : result;
     });
     const next = { ...assessment, results };
     setAssessment(next);
@@ -315,7 +319,7 @@ export default function Home() {
 
   function handleCorrection(questionId: string) {
     const note = correctionText.trim();
-    if (!note || !user) return;
+    if ((!note && correctionMode !== "withdraw") || !user) return;
     const question = QUESTIONS.find((q) => q.id === questionId);
     const answer = assessment.answers.find((a) => a.questionId === questionId);
     const before = assessment.results.find((r) => r.questionId === questionId);
@@ -325,14 +329,16 @@ export default function Home() {
     // 让能力状态、差距和下一项练习一起跟着变，否则「可以纠正」只是装饰。
     const reassessed = reassessWithCorrection(
       question,
-      answer?.answer ?? "",
-      answer?.choice,
+      before.corrected ? before.evidence : answer?.answer ?? "",
+      before.corrected ? undefined : answer?.choice,
       note,
-      before.previousStatus ?? before.status
+      before.status,
+      correctionMode
     );
 
     const next = {
       ...assessment,
+      confirmed: false,
       results: assessment.results.map((r) =>
         r.questionId === questionId ? reassessed : r
       ),
@@ -434,7 +440,8 @@ export default function Home() {
       };
       const next: LearningPlan = {
         ...plan,
-        tasks: plan.tasks.map((t) => (t.id === taskId ? updatedTask : t)),
+        ...scheduleTasks([...plan.tasks.map(t => t.id === taskId ? updatedTask : t), ...(plan.backlog ?? [])], plan.weeklyHours, plan.weeks),
+        confirmed: false,
         feedbacks: [...plan.feedbacks, record],
       };
       setPlan(next);
@@ -801,6 +808,7 @@ export default function Home() {
               {expandedResult === r.questionId && (
                 <div className="why-box">
                   <div className="why-line">
+                    {r.correctionNote && <p>纠正记录：{r.correctionNote}</p>}
                     <strong>命中的判据：</strong>{r.rubricMatched}
                   </div>
                   {r.signals.length > 0 && (
@@ -815,6 +823,7 @@ export default function Home() {
                   <button
                     className="link-btn"
                     onClick={() => {
+                      setCorrectionMode("replace");
                       setCorrectionFor(correctionFor === r.questionId ? null : r.questionId);
                       setCorrectionText("");
                     }}
@@ -823,11 +832,18 @@ export default function Home() {
                   </button>
                   {correctionFor === r.questionId && (
                     <div className="correction-box">
+                      <label>如何纠正这条证据？
+                        <select value={correctionMode} onChange={e => setCorrectionMode(e.target.value as typeof correctionMode)}>
+                          <option value="replace">用新的作答替换原证据</option>
+                          <option value="withdraw">撤回原证据，暂时无法判断</option>
+                          <option value="append">保留原证据，补充细节</option>
+                        </select>
+                      </label>
                       <VoiceTextarea
                         key={r.questionId}
                         value={correctionText}
                         onChange={setCorrectionText}
-                        placeholder="说明哪里判断错了、你的真实情况是什么"
+                        placeholder={correctionMode === "withdraw" ? "可选：记录撤回原因" : "写下你自己做过的具体步骤"}
                         rows={2}
                       />
                       <button className="btn btn-ghost" onClick={() => handleCorrection(r.questionId)}>
@@ -929,6 +945,13 @@ export default function Home() {
 
           {planNotice && <div className="notice">{planNotice}</div>}
 
+          {!!plan.backlog?.length && (
+            <section className="week-block">
+              <h3>待安排 · {plan.backlog.length} 项</h3>
+              <p>这些任务放不进当前时间预算，未计入每周计划。</p>
+              <ul>{plan.backlog.map(task => <li key={task.id}>{task.dimension} · {task.title} · {task.minutes} 分钟</li>)}</ul>
+            </section>
+          )}
           {Array.from(new Set(plan.tasks.map((t) => t.week))).map((week) => {
             const weekTasks = plan.tasks.filter((t) => t.week === week);
             const weekMinutes = weekTasks.reduce((n, t) => n + t.minutes, 0);
