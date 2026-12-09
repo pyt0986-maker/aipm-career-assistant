@@ -120,13 +120,27 @@ function now(): string {
   return new Date().toISOString();
 }
 
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+/** SDK 的手机号常带 +86；展示时还原成用户熟悉的 11 位。 */
+function normalizeAccount(value: string): string {
+  const m = /^\+?86\s*(\d{11})$/.exec(value.trim());
+  return m ? m[1] : value.trim();
+}
+
 /**
  * 把会话用户映射成页面用的展示信息。
  *
- * 注意：SDK 的 `getSession().user` 是精简过的，**不带 email / phone**，
- * 账号在 `raw` 里（TCB 原始 user 对象）。所以这里依次从顶层字段和 raw 里找，
- * 拿不到才退回"已登录用户"。账号按用户要求完整展示（是他自己的账号），
- * 但不写进任何日志。
+ * 关键点：SDK 的 `getSession().user` 被精简过，**不带 email / phone**，
+ * 账号要么在 `raw`（TCB 原始对象）里，要么得调 `getUser()` 才拿得到。
+ * 所以账号来源按可靠度排序：
+ *   1. accountHint —— 用户刚输入的原文（登录当下最准）
+ *   2. user.email / user.phone —— getUser() 归一化后的字段
+ *   3. raw 里的 email / phone_number / phone
+ *   4. 兜底"已登录用户"（只在三条都拿不到时才出现）
+ * 账号按用户要求完整展示（是他自己的账号），但不写进任何日志。
  */
 function profileFromUser(
   user: {
@@ -137,19 +151,15 @@ function profileFromUser(
     name?: string;
     raw?: Record<string, unknown>;
   },
+  accountHint?: string | null,
   ownerName?: string | null
 ): UserProfile {
   const userId = user.id ?? user.uid ?? "unknown";
   const raw = user.raw ?? {};
-  const str = (v: unknown): string | undefined =>
-    typeof v === "string" && v.trim() ? v.trim() : undefined;
-  const account =
-    str(user.email) ??
-    str(user.phone) ??
-    str(raw.email) ??
-    str(raw.phone_number) ??
-    str(raw.phone) ??
-    "已登录用户";
+  const hint = str(accountHint);
+  const fromSdk = str(user.email) ?? str(user.phone);
+  const fromRaw = str(raw.email) ?? str(raw.phone_number) ?? str(raw.phone);
+  const account = normalizeAccount(hint ?? fromSdk ?? fromRaw ?? "已登录用户");
   const custom = str(ownerName);
   return {
     userId,
@@ -164,7 +174,9 @@ function profileFromUser(
  * 从云端读取当前用户的进度。会话本身由 SDK 持久化并自动刷新，
  * 所以刷新页面、换设备登录同一账号都能接着用。
  */
-export async function bootstrap(): Promise<{ user: UserProfile | null; progress: Progress }> {
+export async function bootstrap(
+  inputAccountHint?: string
+): Promise<{ user: UserProfile | null; progress: Progress }> {
   const cloud = getCloud();
   const { data: session, error: authError } = await cloud.auth.getSession();
   if (authError || !session) {
@@ -176,7 +188,20 @@ export async function bootstrap(): Promise<{ user: UserProfile | null; progress:
     return { user: null, progress: cache };
   }
 
-  currentUser = profileFromUser(session.user ?? {});
+  // getSession() 的 user 不带 email/phone，必须用 getUser() 那个接口拿账号。
+  // 失败也不影响主流程：profileFromUser 还有 raw 兜底。
+  let accountHint: string | null = str(inputAccountHint) ?? null;
+  if (!accountHint) {
+    try {
+      const detail = await cloud.auth.getUser();
+      if (!detail.error && detail.data) {
+        accountHint = str(detail.data.email) ?? str(detail.data.phone) ?? null;
+      }
+    } catch {
+      // getUser 失败不算错误，账号退回 raw 或兜底显示
+    }
+  }
+  currentUser = profileFromUser(session.user ?? {}, accountHint);
   const { data, error } = await cloud.database
     .from("user_progress")
     .select("id, owner_name, intake, assessment, plan")
@@ -191,7 +216,7 @@ export async function bootstrap(): Promise<{ user: UserProfile | null; progress:
     rowId = data.id;
     hasRow = true;
     // 云端存了自定义名字就用它，否则退回账号名
-    currentUser = profileFromUser(session.user ?? {}, data.owner_name);
+    currentUser = profileFromUser(session.user ?? {}, accountHint, data.owner_name);
     cache = {
       intake: (data.intake as IntakeState) ?? EMPTY_INTAKE,
       assessment: (data.assessment as AssessmentState) ?? EMPTY_ASSESSMENT,
@@ -409,7 +434,8 @@ export async function verifyLoginCode(
     });
     if (done.error) return { ok: false, message: friendlyAuthError(done.error.message, pending.channel) };
     pendingOtp = null;
-    const restored = await bootstrap();
+    // 把用户刚输的账号传下去，顶栏立刻显示它，不等 getUser 往返
+    const restored = await bootstrap(pending.recipient);
     if (!restored.user) return { ok: false, message: "登录成功但没能恢复会话，请刷新页面重试" };
     // 新账号在云端还没有记录时，把游客态填写的内容补写上去。
     if (!hasRow) await flushNow();
