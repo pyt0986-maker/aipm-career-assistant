@@ -57,7 +57,7 @@ npm run dev
 ## 测试
 
 ```bash
-npm test          # 34 项：第 5 题判分边界(11)、纠正/撤回重判(6)、计划时长预算(6)、技能熟悉度(7)、AI 判分与不臆造(4)
+npm test          # 42 项：判分边界、纠正/撤回、计划预算、技能熟悉度、AI 判分不臆造、API sharecode 拼接
 npm run typecheck # tsc --noEmit
 npm run build     # 生产构建
 ```
