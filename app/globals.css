@@ -154,8 +154,6 @@ textarea { resize: vertical; min-height: 84px; }
   margin-top: 18px;
 }
 
-.skill-search { margin-bottom: 14px; }
-
 .skill-group-label {
   font-size: 12px;
   font-weight: 600;
@@ -192,9 +190,22 @@ textarea { resize: vertical; min-height: 84px; }
 .skill-chip.selected { background: var(--primary); border-color: var(--primary); color: #fff; }
 .skill-chip.selected .chip-desc { color: rgba(255, 255, 255, .85); }
 
-.skill-add { display: flex; gap: 8px; margin-top: 14px; }
+.skill-add { display: flex; gap: 8px; margin-bottom: 16px; }
 .skill-add input { flex: 1; }
 .skill-add .btn { padding: 9px 16px; }
+.skill-add-btn {
+  flex: 0 0 auto;
+  width: 46px;
+  padding: 0;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.skill-add-btn:hover { background: var(--primary); color: #fff; }
+.skill-add-btn:disabled { opacity: .4; cursor: not-allowed; }
+.skill-add-btn:disabled:hover { background: transparent; color: var(--primary); }
 
 .skill-row {
   border: 1px solid var(--border);

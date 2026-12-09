@@ -126,7 +126,6 @@ export default function Home() {
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState("");
   const [intake, setIntake] = useState<IntakeState>({ skills: [], openAnswers: [] });
-  const [skillQuery, setSkillQuery] = useState("");
   const [customSkill, setCustomSkill] = useState("");
   const [saveStatus, setSaveStatus] = useState("");
   const [assessment, setAssessment] = useState<AssessmentState>({
@@ -366,13 +365,6 @@ export default function Home() {
         : "已记录 · 还没登录，这一遍不会保存，登录后会自动补上"
     );
   }
-
-  const matchesQuery = (text: string) =>
-    skillQuery.trim() ? text.includes(skillQuery.trim()) : true;
-
-  /** 技能条目是否命中搜索：名字或那句解释命中都算 */
-  const skillVisible = (item: SkillItemDef) =>
-    matchesQuery(item.name) || (item.desc ? matchesQuery(item.desc) : false);
 
   // ---------- 第 ② 步：情境题诊断 ----------
 
@@ -819,45 +811,13 @@ export default function Home() {
             先选出你接触过的技能，再讲两段具体经历。不用写得漂亮，按你真实做过的说。
           </p>
 
-          <label className="field-label" htmlFor="skill-search">
+          <label className="field-label" htmlFor="skill-input">
             你接触过哪些技能
-            <span className="field-hint">会就点，不会的不用点，不影响诊断</span>
+            <span className="field-hint">点下面的标签，或在框里输入名字后点 ＋ 添加；不会的不用点，不影响诊断</span>
           </label>
-          <div className="skill-search">
-            <input
-              id="skill-search"
-              type="text"
-              value={skillQuery}
-              onChange={(e) => setSkillQuery(e.target.value)}
-              placeholder="搜索技能，例如：数据"
-            />
-          </div>
-          {SKILL_GROUPS.map((group) => {
-            const visible = group.items.filter(skillVisible);
-            if (visible.length === 0) return null;
-            return (
-              <div key={group.label} style={{ marginTop: 18 }}>
-                <div className="skill-group-label">
-                  {group.label}<span>{group.hint}</span>
-                </div>
-                <div className="skill-grid">
-                  {visible.map((s) => (
-                    <button
-                      key={s.name}
-                      type="button"
-                      className={`skill-chip ${intake.skills.some((x) => x.name === s.name) ? "selected" : ""}`}
-                      onClick={() => toggleSkill(s.name)}
-                    >
-                      <span className="chip-name">{s.name}</span>
-                      {s.desc && <span className="chip-desc">{s.desc}</span>}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
           <div className="skill-add">
             <input
+              id="skill-input"
               type="text"
               value={customSkill}
               onChange={(e) => setCustomSkill(e.target.value)}
@@ -867,10 +827,38 @@ export default function Home() {
                   addCustomSkill();
                 }
               }}
-              placeholder="没有合适的？自己填一个"
+              placeholder="输入技能名称，例如：PPT"
             />
-            <button type="button" className="btn btn-ghost" onClick={addCustomSkill}>添加</button>
+            <button
+              type="button"
+              className="btn btn-ghost skill-add-btn"
+              onClick={addCustomSkill}
+              disabled={!customSkill.trim()}
+              aria-label="添加技能"
+            >
+              ＋
+            </button>
           </div>
+          {SKILL_GROUPS.map((group) => (
+            <div key={group.label} style={{ marginTop: 18 }}>
+              <div className="skill-group-label">
+                {group.label}<span>{group.hint}</span>
+              </div>
+              <div className="skill-grid">
+                {group.items.map((s) => (
+                  <button
+                    key={s.name}
+                    type="button"
+                    className={`skill-chip ${intake.skills.some((x) => x.name === s.name) ? "selected" : ""}`}
+                    onClick={() => toggleSkill(s.name)}
+                  >
+                    <span className="chip-name">{s.name}</span>
+                    {s.desc && <span className="chip-desc">{s.desc}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
 
           {intake.skills.length > 0 && (
             <div style={{ marginTop: 24 }}>
