@@ -31,6 +31,10 @@ export interface AssessmentResult {
   /** 用户提交的纠正说明原文 */
   correctionNote?: string;
   assessedBy: "local-rules" | "ai-model";
+  /** AI 判分的说明：必须引用用户原话，不能套判据模板 */
+  aiReason?: string;
+  /** AI 从用户原话里摘出的依据片段，逐条可核对 */
+  evidenceQuotes?: string[];
 }
 
 type SignalGroup = { level: "已表现" | "部分表现" | "本次尚未表现"; patterns: RegExp[]; label: string };
@@ -70,7 +74,7 @@ const SIGNAL_GROUPS: Record<string, SignalGroup[]> = {
     },
     {
       level: "部分表现",
-      label: "选了适合 AI 的任务，但只说收益",
+      label: "选了适合 AI 的任务，但未说清出错后果或检查办法",
       patterns: [/省|效率|快|时间|归纳|总结|分类|减少/],
     },
   ],
@@ -249,6 +253,45 @@ const WITHDRAWAL_PATTERNS = [
 ];
 /** 出现「我亲手做了什么」时不算撤回，避免把补充说明误判成撤回 */
 const OWN_WORK = /(?:我|自己)(?:亲手|独立|亲自|主导|主责)?(?:设计|负责|主导|完成|写|做|搭建|验证|落地)|亲手完成|独立完成|独立设计/;
+
+/** 模型对单题的判定（服务端 /api/assess 产出） */
+export interface AIJudgement {
+  questionId: string;
+  status: QuestionStatus;
+  aiReason: string;
+  evidenceQuotes: string[];
+  gap: string;
+  nextExercise?: string;
+}
+
+const VALID_STATUSES: QuestionStatus[] = ["已表现", "部分表现", "本次尚未表现", "待确认"];
+
+/**
+ * 把模型判定合并进本地结果：只覆盖「判断相关」字段，
+ * 题号、维度、证据原文等事实仍由程序侧提供，模型无权改写。
+ */
+export function mergeAIAssessment(
+  local: AssessmentResult,
+  ai: AIJudgement,
+  question: Question
+): AssessmentResult {
+  const status = VALID_STATUSES.includes(ai.status) ? ai.status : local.status;
+  const quotes = (Array.isArray(ai.evidenceQuotes) ? ai.evidenceQuotes : [])
+    .map((q) => String(q ?? "").trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  return {
+    ...local,
+    status,
+    rubricMatched: question.rubric[status],
+    gap: String(ai.gap ?? "").trim() || local.gap,
+    nextExercise: String(ai.nextExercise ?? "").trim() || local.nextExercise,
+    signals: [],
+    aiReason: String(ai.aiReason ?? "").trim() || undefined,
+    evidenceQuotes: quotes,
+    assessedBy: "ai-model",
+  };
+}
 
 export function looksLikeWithdrawal(text: string): boolean {
   const t = (text || "").trim();

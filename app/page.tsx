@@ -24,7 +24,7 @@ import {
   type SyncInfo,
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
-import { assessAnswer, reassessWithCorrection } from "@/lib/assess";
+import { assessAnswer, reassessWithCorrection, type AssessmentResult } from "@/lib/assess";
 import { scheduleTasks } from "@/lib/plan";
 import type { LearningPlan, PlanTask, SwapAction } from "@/lib/plan";
 
@@ -141,6 +141,8 @@ export default function Home() {
   const [correctionFor, setCorrectionFor] = useState<string | null>(null);
   const [correctionMode, setCorrectionMode] = useState<"withdraw" | "replace" | "append">("replace");
   const [correctionText, setCorrectionText] = useState("");
+  const [assessing, setAssessing] = useState(false);
+  const [assessNotice, setAssessNotice] = useState("");
 
   // ---------- 第 ④ 步：看计划 ----------
   const [plan, setPlan] = useState<LearningPlan | null>(null);
@@ -436,18 +438,59 @@ export default function Home() {
     setSaveStatus("");
   }
 
-  function handleAssessmentDone() {
-    const results = QUESTIONS.map((q) => {
+  /** 调服务端 AI 判分；失败返回 null，由调用方降级到本地规则 */
+  async function judgeWithAI(
+    payload: { questionId: string; answer: string; choice?: string; skipped: boolean }[]
+  ): Promise<{ results: AssessmentResult[]; degraded?: string } | null> {
+    try {
+      const res = await fetch("/api/assess", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: payload }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!Array.isArray(data.results)) return null;
+      return { results: data.results as AssessmentResult[], degraded: data.degraded };
+    } catch {
+      return null;
+    }
+  }
+
+  async function handleAssessmentDone() {
+    if (assessing) return;
+    setAssessing(true);
+    setAssessNotice("AI 正在逐题读你的作答…");
+
+    const payload = QUESTIONS.map((q) => {
       const a = currentAnswer(q.id);
-      const result = assessAnswer(q, a.answer, a.choice, a.skipped);
-      // 保留用户已纠正过的标记
-      const prior = assessment.results.find((r) => r.questionId === q.id);
-      return prior?.corrected ? prior : result;
+      return { questionId: q.id, answer: a.answer, choice: a.choice, skipped: a.skipped };
     });
+    // 本地规则只作兜底：AI 成功就整体替换
+    const localResults = QUESTIONS.map((q, i) =>
+      assessAnswer(q, payload[i].answer, payload[i].choice, payload[i].skipped)
+    );
+    const judged = await judgeWithAI(payload);
+    const useAI = Boolean(judged && !judged.degraded && judged.results.length === QUESTIONS.length);
+    const source = useAI ? judged!.results : localResults;
+
+    const results = source.map((r) => {
+      // 保留用户已纠正过的标记
+      const prior = assessment.results.find((x) => x.questionId === r.questionId);
+      return prior?.corrected ? prior : r;
+    });
+
+    setAssessNotice(
+      useAI
+        ? ""
+        : `AI 判断暂不可用${judged?.degraded ? `（${judged.degraded}）` : ""}，本次用本地规则兜底`
+    );
     const next = { ...assessment, results };
     setAssessment(next);
     saveAssessment(next);
     setStage("result");
+    setAssessing(false);
   }
 
   function handleConfirmReport() {
@@ -457,7 +500,8 @@ export default function Home() {
     setSaveStatus(user ? "报告已确认，登录同一账号可回看" : "报告已确认 · 还没登录，内容不会保存");
   }
 
-  function handleCorrection(questionId: string) {
+  async function handleCorrection(questionId: string) {
+    if (assessing) return;
     const note = correctionText.trim();
     if (!note && correctionMode !== "withdraw") return;
     const question = QUESTIONS.find((q) => q.id === questionId);
@@ -467,7 +511,7 @@ export default function Home() {
 
     // 纠正不能只是往证据里追加一句话：并进原答案重新判一次，
     // 让能力状态、差距和下一项练习一起跟着变，否则「可以纠正」只是装饰。
-    const reassessed = reassessWithCorrection(
+    const local = reassessWithCorrection(
       question,
       before.corrected ? before.evidence : answer?.answer ?? "",
       before.corrected ? undefined : answer?.choice,
@@ -475,6 +519,38 @@ export default function Home() {
       before.status,
       correctionMode
     );
+
+    let reassessed = local;
+    // 撤回原证据不需要 AI 判断；其余纠正同样交给模型重判，失败才用本地规则。
+    if (correctionMode !== "withdraw" && !local.skipped && local.status !== "待确认") {
+      setAssessing(true);
+      const judged = await judgeWithAI([
+        {
+          questionId,
+          answer: local.evidence,
+          choice:
+            correctionMode === "append" && !before.corrected ? answer?.choice : undefined,
+          skipped: false,
+        },
+      ]);
+      const ai =
+        judged && !judged.degraded
+          ? judged.results.find((r) => r.questionId === questionId)
+          : undefined;
+      if (ai) {
+        reassessed = {
+          ...ai,
+          evidence: local.evidence,
+          corrected: true,
+          correctionNote: local.correctionNote,
+          previousStatus: before.status,
+        };
+        setAssessNotice("");
+      } else {
+        setAssessNotice("AI 重判暂不可用，这条纠正用本地规则兜底");
+      }
+      setAssessing(false);
+    }
 
     const next = {
       ...assessment,
@@ -855,7 +931,7 @@ export default function Home() {
           )}
           <div className="notice">
             说明：邮箱验证码和手机号验证码都是真实登录；进度存在云端数据库并按账号隔离。
-            未登录时也能完整体验，但内容不会保存。情境题判断走本地规则，学习计划已接入 DeepSeek（需配置密钥）。
+            未登录时也能完整体验，但内容不会保存。情境题判断与学习计划都由 AI 模型完成；模型不可用时自动降级为本地规则，并在报告里如实标明。
           </div>
         </section>
       ) : (
@@ -1045,6 +1121,7 @@ export default function Home() {
                 <div className="assess-actions">
                   <button
                     className="btn btn-ghost"
+                    disabled={assessing}
                     onClick={() => {
                       updateAnswer(q.id, { skipped: true });
                       if (questionIndex < QUESTIONS.length - 1) setQuestionIndex(questionIndex + 1);
@@ -1055,12 +1132,17 @@ export default function Home() {
                   </button>
                   <button
                     className="btn btn-primary"
+                    disabled={assessing}
                     onClick={() => {
                       if (questionIndex < QUESTIONS.length - 1) setQuestionIndex(questionIndex + 1);
                       else handleAssessmentDone();
                     }}
                   >
-                    {questionIndex < QUESTIONS.length - 1 ? "下一题" : "生成诊断报告"}
+                    {questionIndex < QUESTIONS.length - 1
+                      ? "下一题"
+                      : assessing
+                        ? "AI 正在判断…"
+                        : "生成诊断报告"}
                   </button>
                 </div>
                 {questionIndex > 0 && (
@@ -1086,8 +1168,9 @@ export default function Home() {
           <h1 className="hero-title">你的能力差距报告</h1>
           <p className="hero-desc">
             每项都写明岗位要求、你的作答证据、差距和下一项练习。
-            判断只针对这次作答，不代表你的整体水平。
+            判断只针对这次作答，不代表你的整体水平；展开「为什么这样判断」能看到 AI 引用了你的哪句原话。
           </p>
+          {assessNotice && <div className="notice">{assessNotice}</div>}
           <div className="result-summary">
             {(["已表现", "部分表现", "本次尚未表现", "待确认"] as const).map((s) => (
               <div className="summary-item" key={s}>
@@ -1143,16 +1226,31 @@ export default function Home() {
                 <div className="why-box">
                   <div className="why-line">
                     {r.correctionNote && <p>纠正记录：{r.correctionNote}</p>}
-                    <strong>命中的判据：</strong>{r.rubricMatched}
+                    {r.assessedBy === "ai-model" ? (
+                      <><strong>判断依据：</strong>{r.aiReason || r.rubricMatched}</>
+                    ) : (
+                      <><strong>命中的判据：</strong>{r.rubricMatched}</>
+                    )}
                   </div>
-                  {r.signals.length > 0 && (
-                    <div className="why-line">
-                      <strong>命中的信号：</strong>{r.signals.join("；")}
-                    </div>
+                  {r.assessedBy === "ai-model" ? (
+                    r.evidenceQuotes && r.evidenceQuotes.length > 0 && (
+                      <div className="why-line">
+                        <strong>依据你的原话：</strong>
+                        {r.evidenceQuotes.map((q) => `「${q}」`).join("；")}
+                      </div>
+                    )
+                  ) : (
+                    r.signals.length > 0 && (
+                      <div className="why-line">
+                        <strong>命中的信号：</strong>{r.signals.join("；")}
+                      </div>
+                    )
                   )}
                   <div className="why-line">
                     <strong>判断方式：</strong>
-                    {r.assessedBy === "local-rules" ? "本地规则演示（未接 AI 模型）" : "AI 模型"}
+                    {r.assessedBy === "local-rules"
+                      ? "本地规则兜底（AI 不可用，结论仅供参考）"
+                      : "AI 模型逐题判断（引用你的原话，不套模板）"}
                   </div>
                   <button
                     className="link-btn"
@@ -1180,8 +1278,8 @@ export default function Home() {
                         placeholder={correctionMode === "withdraw" ? "可选：记录撤回原因" : "写下你自己做过的具体步骤"}
                         rows={2}
                       />
-                      <button className="btn btn-ghost" onClick={() => handleCorrection(r.questionId)}>
-                        提交纠正
+                      <button className="btn btn-ghost" disabled={assessing} onClick={() => handleCorrection(r.questionId)}>
+                        {assessing ? "AI 正在重判…" : "提交纠正"}
                       </button>
                     </div>
                   )}
