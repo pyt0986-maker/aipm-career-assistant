@@ -83,3 +83,10 @@ test("依据片段去空白、最多保留 4 条", () => {
   );
   assert.deepEqual(merged.evidenceQuotes, ["AI弄错了", "归纳到", "少见的问题", "不同的AI"]);
 });
+
+test("夹带一条非用户原话的判断退回待确认", () => {
+  const local = assessAnswer(q5, REAL_ANSWER, "A");
+  const merged = mergeAIAssessment(local, { status: "已表现", evidenceQuotes: ["AI弄错了", "我审核了所有结果"] }, q5);
+  assert.equal(merged.status, "待确认");
+  assert.deepEqual(merged.evidenceQuotes, []);
+});

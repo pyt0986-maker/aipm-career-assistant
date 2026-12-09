@@ -4,7 +4,7 @@
 
 ## Current State
 
-- Current task: **技能熟悉度进入学习计划**（2026-12-09 用户要求）。`lib/plan.ts` 新增 `buildSkillTasks`：没点标签(未接触)30分钟练最多、不确定25、一般20、熟悉不安排；名额 4/3/2/0、总上限 6。AI 与本地两条路径都先排技能任务再排诊断课程，一起走 `scheduleWithGoal` 受预算约束。前端把完整技能清单（含未勾选项标 null）传给 `/api/plan`。`npm test` 28 项 / `tsc` 通过；本地 build 被安全护栏拦下（清 .next 缓存被判批量删除，用户取消），由云端部署时的 build 兜底验证。
+- 当前规则：未勾选技能待确认，只有明确自评才用于技能排期。云端 plan 字段分别保存草稿和已确认计划，兼容旧格式。
 - 权威数据源 = 云端 `user_progress` 表（RLS 按 `owner_id` 隔离，只授权 `authenticated`）；未登录游客可浏览不保存，四种未登录读写已用 SDK 实测返回 `42501`。
 - 历史：真实登录 `9434acd`、邮箱/手机号登录 `708c659` 均已推送 main 并上线（部署 `verified=true`，线上 chunk 含邮箱/手机号登录、无 WorkBuddy，sharecode 不变）。
 - 手机号发码通道已用 SDK 实测：`sendOtp({ phone })` 返回 verificationId，平台侧 Phone 开关已开，不需要用户去管理页开通。

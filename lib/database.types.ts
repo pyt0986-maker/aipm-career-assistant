@@ -1,4 +1,4 @@
-import type { LearningPlan } from "./plan";
+import type { LearningPlan, PlanVersions } from "./plan";
 import type { AssessmentState, IntakeState } from "./storage";
 
 /**
@@ -12,7 +12,7 @@ export interface UserProgressRow {
   owner_name: string | null;
   intake: IntakeState;
   assessment: AssessmentState;
-  plan: LearningPlan | null;
+  plan: LearningPlan | PlanVersions | null;
   created_at: string;
   updated_at: string;
 }
@@ -23,7 +23,7 @@ export interface UserProgressInsert {
   owner_name?: string | null;
   intake: IntakeState;
   assessment: AssessmentState;
-  plan: LearningPlan | null;
+  plan: LearningPlan | PlanVersions | null;
   updated_at?: string;
 }
 
@@ -33,7 +33,7 @@ export interface UserProgressUpdate {
   owner_name?: string | null;
   intake?: IntakeState;
   assessment?: AssessmentState;
-  plan?: LearningPlan | null;
+  plan?: LearningPlan | PlanVersions | null;
   updated_at?: string;
 }
 

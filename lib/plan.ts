@@ -75,8 +75,22 @@ export interface LearningPlan {
   summary: string;
 }
 
-/** 技能的熟悉程度；null = 用户没有勾选这项技能（视作未接触） */
-export type SkillFamiliarity = "熟悉" | "一般" | "不确定";
+export interface PlanVersions {
+  confirmedPlan: LearningPlan | null;
+  draft: LearningPlan | null;
+}
+
+export function readPlanVersions(saved: PlanVersions | LearningPlan | null): PlanVersions {
+  if (saved && "confirmedPlan" in saved) return saved;
+  return { confirmedPlan: saved?.confirmed ? saved : null, draft: saved?.confirmed ? null : saved };
+}
+
+export function recordPlan(previous: PlanVersions, plan: LearningPlan): PlanVersions {
+  return plan.confirmed ? { confirmedPlan: plan, draft: null } : { ...previous, draft: plan };
+}
+
+/** 技能的熟悉程度；null = 用户没有勾选这项技能（待确认） */
+export type SkillFamiliarity = "熟悉" | "一般" | "不确定" | "没接触过";
 export interface SkillPreference {
   name: string;
   familiarity: SkillFamiliarity | null;
@@ -93,7 +107,7 @@ export interface PlanRequest {
   results: Pick<AssessmentResult, "questionId" | "dimension" | "status" | "gap" | "nextExercise">[];
   /** 已确认的纠正文本，作为补充证据 */
   corrections?: string[];
-  /** 用户点的技能标签及熟悉度，用于安排技能练习（含没勾选的未接触技能） */
+  /** 用户点的技能标签及熟悉度，用于安排技能练习（没勾选的技能不排期） */
   skills?: SkillPreference[];
   /** 前端实时搜到的自定义技能课程（只传 bvid，服务端会重新核实，不信任前端字段） */
   extraCourses?: { bvid: string; skill: string }[];
@@ -234,7 +248,7 @@ export function hydrateTask(
 /**
  * 按技能熟悉度生成技能练习任务。
  *
- * 规则（用户明确要求）：没点标签=还没接触→练最多；「一般」次之；「熟悉」最少（不重复安排）。
+ * 规则（用户明确要求）：明确选择没接触过→练最多；「一般」次之；「熟悉」最少（不重复安排）。
  * 用「时长 + 名额」两个维度同时体现强弱：未接触 30 分钟/项且名额最多，熟悉不单独排。
  *
  * 每项技能绑一门「已核实的对口课程」：课程库按 SKILL_GROUPS 标签挂课，
@@ -247,7 +261,7 @@ export function buildSkillTasks(
   skills: SkillPreference[] = []
 ): { tasks: PlanTask[]; omitted: number } {
   const rank = (f: SkillFamiliarity | null) =>
-    f === null ? 0 : f === "不确定" ? 1 : f === "一般" ? 2 : 3;
+    f === "没接触过" ? 0 : f === "不确定" ? 1 : f === "一般" ? 2 : 3;
   const CAP = [4, 3, 2, 0];      // 未接触 / 不确定 / 一般 / 熟悉 的名额
   const MINUTES = [30, 25, 20, 0];
   const LABEL = ["还没接触过", "标了「不确定」", "标了「一般」", "标了「熟悉」"];
@@ -260,7 +274,7 @@ export function buildSkillTasks(
 
   for (const s of sorted) {
     const name = s.name?.trim();
-    if (!name) continue;
+    if (!name || s.familiarity == null) continue;
     const r = rank(s.familiarity);
     if (r === 3 || used[r] >= CAP[r] || tasks.length >= 6) {
       omitted++;
@@ -307,9 +321,15 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const goal = req.weeklyGoal?.trim();
   if (!goal) return scheduleTasks(tasks, req.weeklyHours, req.weeks);
 
-  const exercise = /产品需求文档|需求文档|\bprd\b/i.test(goal)
-    ? "从自己的项目中选一条用户反馈，写出谁遇到了什么问题、你想做的改动，以及怎样判断问题已解决。"
-    : "围绕这个目标，挑一个自己项目里用得上的小例子，尝试完成第一步，并记录产出和仍不清楚的问题。";
+  const exercises: [RegExp, string][] = [
+    [/产品需求文档|需求文档|PRD/i, "选一条用户反馈，写出谁遇到了什么问题、准备改什么，以及一条可检查的验收条件。"],
+    [/评估|评测|可靠|靠不靠谱|靠谱不靠谱|幻觉|核查|准确率/, "用 3 个有参考答案的问题测试助手，对照原文逐题标出正确、错误或遗漏，并保存一条判断依据。"],
+    [/访谈|调研/, "围绕一个真实使用场景写 3 个开放问题，请一位潜在用户回忆最近一次经历，记下原话和一个待验证的需求。"],
+    [/原型|figma|axure/i, "为项目选一个用户动作，画出操作前、操作后两个页面，标明按钮和用户能看到的结果。"],
+    [/python|编程|脚本/i, "选三条项目里的文本，在代码中读入并统计条数。记录输入、运行结果，以及你怎么核对结果。"],
+  ];
+  const exercise = exercises.find(([pattern]) => pattern.test(goal))?.[1]
+    ?? `围绕「${goal}」，找一个真实例子，写下要解决的问题，试做一个最小样例，并记录输入、产出和一条检查标准。`;
   const practice = {
     ...hydrateTask({
       id: "weekly-goal", questionId: "weekly-goal", dimension: "本周自选目标",

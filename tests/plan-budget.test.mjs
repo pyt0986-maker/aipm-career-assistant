@@ -104,3 +104,15 @@ test("预算不足 30 分钟时，自选目标练习缩短到预算内而不是�
   assert.ok(p.tasks.reduce((sum, t) => sum + t.minutes, 0) <= 15, "不能超过 15 分钟预算");
   assert.match(p.summary, /预留 15 分钟/, "摘要里的分钟数要与实际排期一致");
 });
+
+test("确认 A 后生成草稿 B，刷新仍保留 A，确认 B 后才替换", () => {
+  const a = { id: "a", confirmed: true };
+  const b = { id: "b", confirmed: false };
+  const saved = plan.recordPlan(plan.readPlanVersions(a), b);
+  const restored = plan.readPlanVersions(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored, { confirmedPlan: a, draft: b });
+  assert.deepEqual(plan.recordPlan(restored, { ...b, confirmed: true }), {
+    confirmedPlan: { ...b, confirmed: true }, draft: null,
+  });
+  assert.deepEqual(plan.readPlanVersions(b), { confirmedPlan: null, draft: b });
+});
