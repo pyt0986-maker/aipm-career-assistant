@@ -78,7 +78,9 @@ async function bilibiliCookie(): Promise<string> {
   return siteCookie;
 }
 
-async function apiJson<T>(url: string, timeoutMs = 12000): Promise<T | null> {
+// 单次外部请求上限压到 6s：B 站正常响应在 1s 内，超时就降级，
+// 避免某个请求长时间挂住，进而把整个 Next 实例拖到网关 502。
+async function apiJson<T>(url: string, timeoutMs = 6000): Promise<T | null> {
   try {
     const cookie = await bilibiliCookie();
     const res = await fetch(url, {
@@ -150,7 +152,7 @@ async function bvidsFromSearchPage(keyword: string): Promise<string[]> {
     const url = `https://search.bilibili.com/all?keyword=${encodeURIComponent(keyword)}`;
     const res = await fetch(url, {
       headers: HEADERS,
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(6000),
       cache: "no-store",
     });
     if (!res.ok) return [];
@@ -221,11 +223,17 @@ export async function searchVerifiedCourses(
   const keywords = keywordsForSkill(skill, aiKeywords);
   const rows: SearchRow[] = [];
   const seen = new Set<string>();
+  // 整次找课最多 10 秒。B 站被风控时多次请求会累加，必须给总预算，
+  // 否则单个请求可能挂几分钟，把实例拖到网关 502（用户就打不开页面了）。
+  const deadline = Date.now() + 10_000;
+  const budget = () => Math.max(500, Math.min(6000, deadline - Date.now()));
 
   for (const kw of keywords) {
+    if (Date.now() >= deadline) break;
     const qs = new URLSearchParams({ search_type: "video", keyword: kw });
     const d = await apiJson<{ data?: { result?: SearchRow[] } }>(
-      `https://api.bilibili.com/x/web-interface/wbi/search/type?${qs.toString()}`
+      `https://api.bilibili.com/x/web-interface/wbi/search/type?${qs.toString()}`,
+      budget()
     );
     for (const r of d?.data?.result ?? []) {
       const bvid = r.bvid;
@@ -243,6 +251,7 @@ export async function searchVerifiedCourses(
   // 搜索 API 可能对当前 IP 静默限流（code=0 但结果为空）：退回搜索页 HTML 取真实 BV 号
   if (rows.length === 0) {
     for (const kw of keywords.slice(0, 2)) {
+      if (Date.now() >= deadline) break;
       const bvids = await bvidsFromSearchPage(kw);
       for (const bvid of bvids) {
         if (seen.has(bvid)) continue;
@@ -257,9 +266,10 @@ export async function searchVerifiedCourses(
   const out: Course[] = [];
   const used = new Set<string>();
   for (const r of rows.slice(0, limit * 3)) {
-    if (out.length >= limit || !r.bvid) break;
+    if (out.length >= limit || !r.bvid || Date.now() >= deadline) break;
     const d = await apiJson<{ data?: ViewData }>(
-      `https://api.bilibili.com/x/web-interface/view?bvid=${r.bvid}`
+      `https://api.bilibili.com/x/web-interface/view?bvid=${r.bvid}`,
+      budget()
     );
     const course = d?.data
       ? toCourse(d.data, skill)

@@ -83,9 +83,11 @@ export async function POST(req: NextRequest) {
     .filter((s) => s?.name?.trim() && coursesForSkill(s.name.trim()).length === 0)
     .slice(0, 3);
   if (unknownSkills.length) {
-    const batches = await Promise.all(
-      unknownSkills.map((s) => searchVerifiedCourses(s.name.trim(), [], 2))
-    );
+    // 12 秒硬顶：外部接口卡住时也要保证计划接口按时返回，不拖住实例
+    const batches = await Promise.race([
+      Promise.all(unknownSkills.map((s) => searchVerifiedCourses(s.name.trim(), [], 2))),
+      new Promise<Course[][]>((resolve) => setTimeout(() => resolve([]), 12_000)),
+    ]);
     registerCourses(batches.flat());
   }
 
@@ -118,7 +120,7 @@ export async function POST(req: NextRequest) {
 
   let output: AIPlanOutput;
   try {
-    output = await callDeepSeekJSON<AIPlanOutput>(SYSTEM, userPrompt);
+    output = await callDeepSeekJSON<AIPlanOutput>(SYSTEM, userPrompt, 8000);
   } catch (e) {
     const reason = e instanceof Error ? e.message : "UNKNOWN";
     return NextResponse.json({ plan: fallback, degraded: reason });

@@ -47,7 +47,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const courses = await searchVerifiedCourses(skill, keywords, 3);
+  // 12 秒硬顶：无论外部接口多慢，这个请求都必须在网关超时前返回，避免连累整站
+  const courses = await Promise.race([
+    searchVerifiedCourses(skill, keywords, 3),
+    new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 12_000)),
+  ]);
   // 记下这次核实过的课程，生成计划时前端只回传 BV 号即可复用，不必再受 view 接口风控影响
   rememberCourses(courses);
 
