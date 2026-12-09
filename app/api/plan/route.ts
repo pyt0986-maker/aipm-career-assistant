@@ -12,7 +12,7 @@ import { callDeepSeekJSON, hasApiKey } from "@/lib/deepseek";
 import {
   buildLocalPlan,
   courseSummaryForPrompt,
-  distributeWeeks,
+  scheduleTasks,
   hydrateTask,
   validateCourseChoice,
   type PlanRequest,
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
   }
 
   const used = new Set<string>();
-  const tasks = distributeWeeks(
+  const { tasks, backlog } = scheduleTasks(
     output.choices
       .filter((c) => c && c.questionId && !used.has(c.questionId))
       .map((c, i) => {
@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
   const aiSummary = String(
     output.summary || `按诊断结果，优先补 ${tasks.map((t) => t.dimension).join("、")}。`
   ).slice(0, 200);
-  const overCount = tasks.filter((t) => t.overBudget).length;
+  const overCount = backlog.length;
 
   return NextResponse.json({
     plan: {
@@ -132,6 +132,7 @@ export async function POST(req: NextRequest) {
       weeklyHours,
       weeks,
       tasks,
+      backlog,
       feedbacks: [],
       confirmed: false,
       source: "ai",

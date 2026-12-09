@@ -48,7 +48,7 @@ function task(id, minutes) {
 test("最后一周放不下时不再堆任务，明确标为超出预算", () => {
   const out = plan.distributeWeeks([task("a", 40), task("b", 40)], 1, 1);
   assert.equal(out[0].overBudget, undefined);
-  assert.equal(out[1].week, 1);
+  assert.equal(out[1].week, 0);
   assert.equal(out[1].overBudget, true);
 });
 
@@ -77,7 +77,7 @@ test("本地计划周期不够时，摘要如实说明放不下", () => {
   const local = plan.buildLocalPlan({ weeklyHours: 1, weeks: 1, results });
   const total = local.tasks.reduce((n, t) => n + t.minutes, 0);
 
-  assert.ok(total > 60, "构造的计划应当超出一周预算");
-  assert.ok(local.tasks.some((t) => t.overBudget), "应当有任务被标记超出预算");
+  assert.ok(total <= 60, "正式任务必须在预算内");
+  assert.ok(local.backlog.some((t) => t.overBudget), "应当有任务被标记超出预算");
   assert.ok(local.summary.includes("放不进当前周期"), "摘要要如实说明，不能声称预算内");
 });
