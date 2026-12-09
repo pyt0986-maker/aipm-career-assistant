@@ -3,14 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import VoiceTextarea from "@/components/VoiceTextarea";
 import {
-  login,
+  bootstrap,
+  subscribeSync,
+  getSyncInfo,
+  sendEmailCode,
+  verifyEmailCode,
+  startWorkBuddyLogin,
+  handleAuthCallback,
   logout,
-  getSession,
-  getIntake,
+  flushNow,
   saveIntake,
-  getAssessment,
   saveAssessment,
-  getPlan,
   savePlan,
   type Familiarity,
   type IntakeState,
@@ -19,6 +22,7 @@ import {
   type UserProfile,
   type QuestionAnswer,
   type AssessmentState,
+  type SyncInfo,
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection } from "@/lib/assess";
@@ -110,7 +114,13 @@ type Stage = "login" | "intake" | "assess" | "result" | "plan";
 export default function Home() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [stage, setStage] = useState<Stage>("login");
-  const [nameInput, setNameInput] = useState("");
+  const [booting, setBooting] = useState(true);
+  const [emailInput, setEmailInput] = useState("");
+  const [codeInput, setCodeInput] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [syncInfo, setSyncInfo] = useState<SyncInfo>(getSyncInfo());
   const [intake, setIntake] = useState<IntakeState>({ skills: [], openAnswers: [] });
   const [skillQuery, setSkillQuery] = useState("");
   const [customSkill, setCustomSkill] = useState("");
@@ -139,50 +149,104 @@ export default function Home() {
   const [feedbackText, setFeedbackText] = useState("");
   const [swappingTask, setSwappingTask] = useState<string | null>(null);
 
-  // 恢复会话：刷新后回到上次进度
+  // 订阅云端保存状态：登录/保存/失败都如实显示在页面上，不静默降级
+  useEffect(() => subscribeSync(setSyncInfo), []);
+
+  /** 把云端读回的进度铺到页面上，决定停在哪一步 */
+  function applyProgress(profile: UserProfile, progress: {
+    intake: IntakeState;
+    assessment: AssessmentState;
+    plan: LearningPlan | null;
+  }) {
+    setUser(profile);
+    setIntake(progress.intake);
+    const saved = progress.assessment;
+    setAssessment(saved);
+    const savedPlan = progress.plan;
+    setPlan(savedPlan && !savedPlan.backlog ? { ...savedPlan, ...scheduleTasks(savedPlan.tasks, savedPlan.weeklyHours, savedPlan.weeks) } : savedPlan);
+    if (savedPlan) {
+      setWeeklyGoal(savedPlan.weeklyGoal ?? "");
+      setWeeklyHours(String(savedPlan.weeklyHours));
+      setWeeks(String(savedPlan.weeks));
+      setStage("plan");
+    } else if (saved.results.length > 0) setStage("result");
+    else setStage("intake");
+  }
+
+  // 启动：先处理 OAuth 回调，再恢复云端会话；刷新页面、换设备都会走这里
   useEffect(() => {
-    const session = getSession();
-    if (session) {
-      setUser(session);
-      setIntake(getIntake(session.userId));
-      const saved = getAssessment(session.userId);
-      setAssessment(saved);
-      const savedPlan = getPlan(session.userId);
-      setPlan(savedPlan && !savedPlan.backlog ? { ...savedPlan, ...scheduleTasks(savedPlan.tasks, savedPlan.weeklyHours, savedPlan.weeks) } : savedPlan);
-      if (savedPlan) {
-        setWeeklyGoal(savedPlan.weeklyGoal ?? "");
-        setWeeklyHours(String(savedPlan.weeklyHours));
-        setWeeks(String(savedPlan.weeks));
-        setStage("plan");
-      } else if (saved.results.length > 0) setStage("result");
-      else setStage("intake");
-    }
+    let alive = true;
+    (async () => {
+      const callback = await handleAuthCallback();
+      if (!alive) return;
+      if (callback.handled && !callback.ok) setAuthError(callback.message ?? "登录失败，请重试");
+      const { user: restored, progress } = await bootstrap();
+      if (!alive) return;
+      if (restored) applyProgress(restored, progress);
+      setBooting(false);
+    })();
+    return () => { alive = false; };
   }, []);
 
-  // 自动保存：任何输入（含语音听写）停下 300ms 后静默写入本地，刷新/重登不丢
+  // 自动保存：任何输入（含语音听写）停下 300ms 后写入；未登录时只更新页面镜像
   useEffect(() => {
-    if (!user || stage === "login") return;
+    if (booting || stage === "login") return;
     const timer = setTimeout(() => {
-      saveIntake(user.userId, intake);
+      saveIntake(intake);
       if (assessment.answers.length > 0 || assessment.results.length > 0) {
-        saveAssessment(user.userId, assessment);
+        saveAssessment(assessment);
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [intake, assessment, user, stage]);
+  }, [intake, assessment, stage, booting]);
 
-  function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    if (!nameInput.trim()) return;
-    const profile = login(nameInput);
-    setUser(profile);
-    setIntake(getIntake(profile.userId));
-    setStage("intake");
-    setNameInput("");
+  async function handleSendCode(e?: React.SyntheticEvent) {
+    e?.preventDefault();
+    if (authBusy || !emailInput.trim()) return;
+    setAuthBusy(true);
+    setAuthError("");
+    const result = await sendEmailCode(emailInput);
+    setAuthBusy(false);
+    if (!result.ok) { setAuthError(result.message ?? "验证码发送失败"); return; }
+    setOtpSent(true);
   }
 
-  function handleLogout() {
-    logout();
+  async function handleVerifyCode(e: React.FormEvent) {
+    e.preventDefault();
+    if (authBusy || !codeInput.trim()) return;
+    setAuthBusy(true);
+    setAuthError("");
+    const result = await verifyEmailCode(codeInput);
+    setAuthBusy(false);
+    if (!result.ok || !result.user || !result.progress) {
+      setAuthError(result.message ?? "登录失败，请重试");
+      return;
+    }
+    applyProgress(result.user, result.progress);
+    setEmailInput("");
+    setCodeInput("");
+    setOtpSent(false);
+  }
+
+  async function handleWorkBuddyLogin() {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError("");
+    const result = await startWorkBuddyLogin();
+    if (!result.ok) {
+      setAuthBusy(false);
+      setAuthError(result.message ?? "发起登录失败");
+    }
+    // 成功时页面会跳走，不需要在这里改状态
+  }
+
+  function handleGuest() {
+    setStage("intake");
+    setAuthError("");
+  }
+
+  async function handleLogout() {
+    await logout();
     setUser(null);
     setStage("login");
     setIntake({ skills: [], openAnswers: [] });
@@ -194,6 +258,8 @@ export default function Home() {
     setQuestionIndex(0);
     setSaveStatus("");
     setPlanNotice("");
+    setOtpSent(false);
+    setCodeInput("");
   }
 
   function toggleSkill(name: string) {
@@ -247,7 +313,6 @@ export default function Home() {
   }
 
   function handleSave() {
-    if (!user) return;
     const answers: OpenAnswer[] = OPEN_QUESTIONS.map((q, i) => {
       const existing = intake.openAnswers.find((a) => a.question === q);
       return existing ?? {
@@ -257,9 +322,13 @@ export default function Home() {
         confirmed: false,
       };
     });
-    const next = saveIntake(user.userId, { ...intake, openAnswers: answers });
+    const next = saveIntake({ ...intake, openAnswers: answers });
     setIntake(next);
-    setSaveStatus(`已保存 · ${new Date(next.savedAt!).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 刷新页面可恢复`);
+    setSaveStatus(
+      user
+        ? `已保存 · ${new Date(next.savedAt!).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 登录同一账号可在其他设备继续`
+        : "已记录 · 还没登录，这一遍不会保存，登录后会自动补上"
+    );
   }
 
   const matchesQuery = (text: string) =>
@@ -311,21 +380,20 @@ export default function Home() {
     });
     const next = { ...assessment, results };
     setAssessment(next);
-    if (user) saveAssessment(user.userId, next);
+    saveAssessment(next);
     setStage("result");
   }
 
   function handleConfirmReport() {
-    if (!user) return;
     const next = { ...assessment, confirmed: true };
     setAssessment(next);
-    saveAssessment(user.userId, next);
-    setSaveStatus("报告已确认，刷新后可回看");
+    saveAssessment(next);
+    setSaveStatus(user ? "报告已确认，登录同一账号可回看" : "报告已确认 · 还没登录，内容不会保存");
   }
 
   function handleCorrection(questionId: string) {
     const note = correctionText.trim();
-    if ((!note && correctionMode !== "withdraw") || !user) return;
+    if (!note && correctionMode !== "withdraw") return;
     const question = QUESTIONS.find((q) => q.id === questionId);
     const answer = assessment.answers.find((a) => a.questionId === questionId);
     const before = assessment.results.find((r) => r.questionId === questionId);
@@ -350,7 +418,7 @@ export default function Home() {
       ),
     };
     setAssessment(next);
-    saveAssessment(user.userId, next);
+    saveAssessment(next);
     setCorrectionFor(null);
     setCorrectionText("");
   }
@@ -378,7 +446,7 @@ export default function Home() {
   );
 
   async function handleGeneratePlan() {
-    if (!user || planLoading) return;
+    if (planLoading) return;
     const hoursNum = readNumber(weeklyHours);
     const weeksNum = readNumber(weeks);
     if (hoursNum < 1 || weeksNum < 1) {
@@ -414,6 +482,7 @@ export default function Home() {
       if (!res.ok || !data.plan) throw new Error(data.error || "生成失败");
       const next = data.plan as LearningPlan;
       setPlan(next);
+      savePlan(next);
       if (data.degraded) {
         setPlanNotice(
           data.degraded === "no-api-key"
@@ -433,7 +502,7 @@ export default function Home() {
   }
 
   async function handleSwap(taskId: string) {
-    if (!user || !plan || !feedbackText.trim() || swappingTask) return;
+    if (!plan || !feedbackText.trim() || swappingTask) return;
     setSwappingTask(taskId);
     const task = plan.tasks.find((t) => t.id === taskId);
     if (!task) return;
@@ -468,6 +537,7 @@ export default function Home() {
         feedbacks: [...plan.feedbacks, record],
       };
       setPlan(next);
+      savePlan(next);
       setFeedbackFor(null);
       setFeedbackText("");
       setPlanNotice(
@@ -483,11 +553,11 @@ export default function Home() {
   }
 
   function handleConfirmPlan() {
-    if (!user || !plan) return;
+    if (!plan) return;
     const next = { ...plan, confirmed: true };
     setPlan(next);
-    savePlan(user.userId, next);
-    setPlanNotice("计划已确认并保存，刷新页面可回看。");
+    savePlan(next);
+    setPlanNotice(user ? "计划已确认并保存，登录同一账号可回看。" : "计划已确认 · 还没登录，内容不会保存");
   }
 
   return (
@@ -497,13 +567,25 @@ export default function Home() {
           <div className="brand">AI PM 跨行学习助手</div>
           <div className="brand-sub">面向跨行者的能力诊断与学习规划</div>
         </div>
-        {user && (
+        {user ? (
           <div className="user-chip">
             <span>{user.displayName}</span>
             <button onClick={handleLogout}>退出</button>
           </div>
-        )}
+        ) : stage !== "login" ? (
+          <div className="user-chip">
+            <span className="guest-chip">未登录 · 不保存</span>
+            <button onClick={() => setStage("login")}>登录</button>
+          </div>
+        ) : null}
       </div>
+
+      {stage !== "login" && (
+        <div className={`sync-bar sync-${syncInfo.status}`} role="status">
+          {syncInfo.message ||
+            (user ? "内容会自动保存到云端" : "还没登录，这一遍的内容不会保存")}
+        </div>
+      )}
 
       {stage !== "login" && (
         <div className="stages">
@@ -516,31 +598,89 @@ export default function Home() {
 
       {stage === "login" ? (
         <section className="card">
-          <h1 className="hero-title">先认识一下你</h1>
+          <h1 className="hero-title">登录后开始，进度跟着账号走</h1>
           <p className="hero-desc">
-            用一个名字开始。你的回答会保存在本机，下次用同一个名字登录即可接着做。
-            首版为演示版，数据暂不上传云端。
+            用邮箱收一次验证码即可注册或登录。你的回答会保存在云端，
+            换手机、换电脑登录同一个账号都能接着做；不同账号之间互相看不到。
           </p>
-          <form onSubmit={handleLogin}>
-            <label className="field-label" htmlFor="name">
-              怎么称呼你
-              <span className="field-hint">同名视为同一账号，不同名字之间数据互相看不到</span>
-            </label>
-            <input
-              id="name"
-              type="text"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              placeholder="例如：雨桐"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <button type="submit" className="btn btn-primary btn-block" disabled={!nameInput.trim()}>
-              开始
-            </button>
-          </form>
+          {booting ? (
+            <div className="auth-loading">正在恢复登录状态…</div>
+          ) : (
+            <>
+              <form onSubmit={otpSent ? handleVerifyCode : handleSendCode}>
+                <label className="field-label" htmlFor="email">
+                  邮箱
+                  <span className="field-hint">只用来登录，不会给你发营销邮件</span>
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => {
+                    setEmailInput(e.target.value);
+                    if (otpSent) { setOtpSent(false); setCodeInput(""); }
+                    setAuthError("");
+                  }}
+                  placeholder="name@example.com"
+                  autoComplete="email"
+                  spellCheck={false}
+                  disabled={authBusy}
+                />
+                {otpSent && (
+                  <>
+                    <label className="field-label" htmlFor="code">
+                      验证码
+                      <span className="field-hint">填邮箱里收到的那串数字；填错可以用同一个验证码重试</span>
+                    </label>
+                    <input
+                      id="code"
+                      type="text"
+                      inputMode="numeric"
+                      value={codeInput}
+                      onChange={(e) => { setCodeInput(e.target.value); setAuthError(""); }}
+                      placeholder="6 位验证码"
+                      autoComplete="one-time-code"
+                      spellCheck={false}
+                      disabled={authBusy}
+                    />
+                  </>
+                )}
+                {authError && <div className="auth-error" role="alert">{authError}</div>}
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-block"
+                  disabled={authBusy || !emailInput.trim() || (otpSent && !codeInput.trim())}
+                >
+                  {authBusy ? "处理中…" : otpSent ? "登录 / 注册" : "发送验证码"}
+                </button>
+              </form>
+              {otpSent && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-block auth-secondary"
+                  onClick={handleSendCode}
+                  disabled={authBusy}
+                >
+                  重新发送验证码
+                </button>
+              )}
+              <div className="auth-divider">或</div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-block auth-secondary"
+                onClick={handleWorkBuddyLogin}
+                disabled={authBusy}
+              >
+                使用 WorkBuddy 登录
+              </button>
+              <button type="button" className="guest-link" onClick={handleGuest}>
+                先随便逛逛，不保存内容
+              </button>
+            </>
+          )}
           <div className="notice">
-            演示说明：数据保存在本机浏览器，邮箱登录与云数据库留待正式版。情境题判断目前走本地规则，学习计划已接入 DeepSeek（需配置密钥）。
+            说明：邮箱验证码与 WorkBuddy 账号都是真实登录；进度存在云端数据库并按账号隔离。
+            未登录时也能完整体验，但内容不会保存。情境题判断走本地规则，学习计划已接入 DeepSeek（需配置密钥）。
           </div>
         </section>
       ) : (

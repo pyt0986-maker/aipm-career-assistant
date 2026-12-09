@@ -10,14 +10,15 @@
 
 ## Commands
 
-以下命令已在本机实际跑通（2026-12-08）：
+以下命令已在本机实际跑通（2026-12-09 复核）：
 
-- `npm install` — 安装依赖
+- `npm install` — 安装依赖（含 `@tencent-ai/workbuddy-cloud-sdk@dev`）
 - `npm run dev` — 本地启动，固定端口 3100（`http://localhost:3100`）
 - `npm run build` — 构建检查
-- `npm test` — 跑 `tests/` 下 18 项断言（node --test），改判分或排期逻辑后必跑
+- `npm run typecheck` — `tsc --noEmit`
+- `npm test` — 跑 `tests/` 下 23 项断言（node --test），改判分或排期逻辑后必跑
 
-模型密钥放 `.env.local` 的 `DEEPSEEK_API_KEY`，该文件已在 `.gitignore` 中。无 Key 时应用自动降级为本地规则，不报错。
+模型密钥放 `.env.local` 的 `DEEPSEEK_API_KEY`，该文件已在 `.gitignore` 中。无 Key 时应用自动降级为本地规则，不报错。登录与云存储用 `lib/cloud.ts` 里的应用公开配置（`endpoint` / `oauthRelayBaseUrl` / `publishableKey`），这些是面向终端用户的公开值，不是密钥；真正的数据面凭证留在服务端。
 
 ## Read first — when relevant
 
@@ -40,9 +41,11 @@
 - **诊断阶段不接收每周时长**：AI ② 能力诊断的输入只有作答 + 岗位能力标准 + 经历证据；时长只在 AI ③ 生成计划时使用。回归测试另记录模型对相同证据的判断波动。判断结果含 `rubric_matched` 字段，展示命中的判据行。
 - **AI 与程序分工**：AI 负责理解、推理、生成（经历分析/能力判断/计划草稿）；程序负责计算、校验、权限、存储（时长加总、schema 校验、RLS、版本写入）。不要让模型做它能算准的事。
 - **课程不能编**：只从 `lib/courses.ts` 里已核实的 B 站清单选，输出名称、链接、匹配依据、已核实起始章节、核验日期；无法核实的字段写「未知」，不要生成听起来合理的假链接。AI 只输出 `course_id` + 理由，名称和链接由程序从库里还原。
-- **密钥只在服务端**：模型 API key 只放 `.env.local` 或部署环境变量，绝不能进前端代码或提交到 GitHub。
+- **密钥只在服务端**：模型 API key 只放 `.env.local` 或部署环境变量，绝不能进前端代码或提交到 GitHub。云服务只用公开配置初始化，不要手写 `/.cloud/**` fetch、不要引入 `@cloudbase/js-sdk` 或 Supabase `createClient`。
+- **登录才写云端**：`user_progress` 表是权威数据源，按 `owner_id` 做 RLS 行级隔离，只授权 `authenticated`。客户端永远不传 `owner_id`（由 `DEFAULT auth.uid()` 填充 + `WITH CHECK` 二次校验）；未登录游客可浏览但不保存，`scheduleFlush()` 在 `!currentUser` 时只标记 guest，绝不静默写本地存储冒充已保存。
 - **不承诺原音不留存**：音频由浏览器送它自己的语音识别服务，本项目只能保证自己不保存音频，无法证明厂商是否留存。转写文本要能查看、修改、放弃；只保存用户确认提交的文字。
-- **数据当前只存浏览器**：localStorage 按 userId 隔离，换设备或清缓存就丢进度。没有真实登录，不要在不存在的账号体系上叠加功能。
+- **两套账别混**：DeepSeek Key（服务端 Route Handler）与 WorkBuddy 云服务（Auth + Database）是各自独立的配额与计费，计划生成的花费不走云服务。
+- **部署必须复用同一个 `applicationId`**：重新发布要用现有 `wbapp_` id 作为 `appId`，否则 reserved domain 变了、云登录的精确 Origin 校验会失败。`sharecode` 不变。
 
 ## Protected areas
 

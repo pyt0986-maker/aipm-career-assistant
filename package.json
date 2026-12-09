@@ -10,6 +10,7 @@
     "test": "node --test tests/q5-assessment.test.mjs tests/correction.test.mjs tests/plan-budget.test.mjs"
   },
   "dependencies": {
+    "@tencent-ai/workbuddy-cloud-sdk": "dev",
     "next": "14.2.15",
     "react": "18.3.1",
     "react-dom": "18.3.1"

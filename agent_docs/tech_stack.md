@@ -1,8 +1,10 @@
 # Tech Stack
 
-Last verified: 待项目初始化后核实（当前均为拟定，未验证）
+> **落地说明（2026-12-09）**：下表是 12-08 的**拟定方案**，保留作选型存档。实际落地技术栈已不同，以 `README.md` 和 `AGENTS.md` 为当前事实：Next.js 14 App Router（手写，未用 v0）+ TypeScript + 普通 CSS；认证/存储 = WorkBuddy 云服务（Auth + `user_progress` 表 + RLS `owner_id = auth.uid()`，只授权 `authenticated`）；计划/换课 = 服务端 DeepSeek（`DEEPSEEK_API_KEY`）；部署 = WorkBuddy 托管（未用 Vercel）。本地命令见 `AGENTS.md` Commands，均已跑通。
 
-## Stack
+Last verified: 2026-12-09（见上方落地说明；下表仍为拟定存档）
+
+## Stack（拟定，非当前）
 
 | Area | Choice | Notes |
 |------|--------|-------|
