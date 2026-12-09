@@ -66,6 +66,7 @@ export interface LearningPlan {
   createdAt: string;
   weeklyHours: number;
   weeks: number;
+  weeklyGoal?: string;
   tasks: PlanTask[];
   backlog?: PlanTask[];
   feedbacks: PlanFeedbackRecord[];
@@ -78,6 +79,7 @@ export interface LearningPlan {
 export interface PlanRequest {
   weeklyHours: number;
   weeks: number;
+  weeklyGoal?: string;
   results: Pick<AssessmentResult, "questionId" | "dimension" | "status" | "gap" | "nextExercise">[];
   /** 已确认的纠正文本，作为补充证据 */
   corrections?: string[];
@@ -215,6 +217,22 @@ export function hydrateTask(
   };
 }
 
+/** 把用户主动选择的目标安排在第一周，并从同一份时间预算中扣除。 */
+export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
+  const goal = req.weeklyGoal?.trim();
+  if (!goal) return scheduleTasks(tasks, req.weeklyHours, req.weeks);
+
+  const exercise = /产品需求文档|需求文档|\bprd\b/i.test(goal)
+    ? "从自己的项目中选一条用户反馈，写出谁遇到了什么问题、你想做的改动，以及怎样判断问题已解决。"
+    : "围绕这个目标，挑一个自己项目里用得上的小例子，尝试完成第一步，并记录产出和仍不清楚的问题。";
+  const practice = hydrateTask({
+    id: "weekly-goal", questionId: "weekly-goal", dimension: "本周自选目标",
+    week: 1, courseId: "practice", source: "local-rules",
+    reason: goal, exercise,
+  });
+  return scheduleTasks([practice, ...tasks], req.weeklyHours, req.weeks);
+}
+
 /** 本地生成计划：按差距优先级挑维度，每维一门课，预算内分配周次 */
 export function buildLocalPlan(req: PlanRequest): LearningPlan {
   const ranked = [...req.results].sort((a, b) => {
@@ -245,7 +263,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   });
 
   // 与 AI 路径共用同一套排期，避免两条路径算出不同的周次
-  const schedule = scheduleTasks(tasks, req.weeklyHours, req.weeks);
+  const schedule = scheduleWithGoal(tasks, req);
   const overCount = schedule.backlog.length;
   const targetText = targets.map((t) => t.dimension).join("、");
 
@@ -254,6 +272,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
     createdAt: new Date().toISOString(),
     weeklyHours: req.weeklyHours,
     weeks: req.weeks,
+    weeklyGoal: req.weeklyGoal?.trim() || undefined,
     ...schedule,
     feedbacks: [],
     confirmed: false,

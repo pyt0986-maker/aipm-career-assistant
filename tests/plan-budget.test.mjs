@@ -81,3 +81,16 @@ test("本地计划周期不够时，摘要如实说明放不下", () => {
   assert.ok(local.backlog.some((t) => t.overBudget), "应当有任务被标记超出预算");
   assert.ok(local.summary.includes("放不进当前周期"), "摘要要如实说明，不能声称预算内");
 });
+
+test("自选目标占用第一周预算，不改变诊断，留空时按原计划生成", () => {
+  const results = [{ questionId: "q3", dimension: "写清方案", status: "已表现", gap: "", nextExercise: "练习" }];
+  const req = { weeklyHours: 1, weeks: 1, results };
+  const normal = plan.buildLocalPlan(req);
+  assert.deepEqual(plan.buildLocalPlan({ ...req, weeklyGoal: "  " }).tasks, normal.tasks);
+  const withGoal = plan.buildLocalPlan({ ...req, weeklyGoal: " 写 PRD " });
+  assert.equal(withGoal.tasks[0].reason, "写 PRD");
+  assert.equal(withGoal.tasks[0].week, 1);
+  assert.match(withGoal.tasks[0].exercise, /用户反馈/);
+  assert.ok(withGoal.tasks.reduce((sum, t) => sum + t.minutes, 0) <= 60);
+  assert.equal(results[0].status, "已表现");
+});

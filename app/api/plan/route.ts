@@ -12,7 +12,7 @@ import { callDeepSeekJSON, hasApiKey } from "@/lib/deepseek";
 import {
   buildLocalPlan,
   courseSummaryForPrompt,
-  scheduleTasks,
+  scheduleWithGoal,
   hydrateTask,
   validateCourseChoice,
   type PlanRequest,
@@ -49,6 +49,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "INVALID_REQUEST" }, { status: 400 });
   }
 
+  if (body?.weeklyGoal !== undefined && (typeof body.weeklyGoal !== "string" || body.weeklyGoal.length > 500)) {
+    return NextResponse.json({ error: "本周学习目标最多 500 字" }, { status: 400 });
+  }
   const { weeklyHours, weeks, results, corrections } = body;
   if (!Array.isArray(results) || !weeklyHours || weeklyHours <= 0) {
     return NextResponse.json({ error: "INVALID_REQUEST" }, { status: 400 });
@@ -64,6 +67,7 @@ export async function POST(req: NextRequest) {
   const userPrompt = [
     `每周可用时长：${weeklyHours} 小时；计划周期：${weeks} 周。`,
     "",
+    ...(body.weeklyGoal?.trim() ? ["用户提交的本周学习意愿：" + JSON.stringify(body.weeklyGoal.trim()), "程序会为此目标单独预留 30 分钟练习。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
     "【能力诊断结果】",
     ...results.map(
       (r) =>
@@ -91,7 +95,7 @@ export async function POST(req: NextRequest) {
   }
 
   const used = new Set<string>();
-  const { tasks, backlog } = scheduleTasks(
+  const { tasks, backlog } = scheduleWithGoal(
     output.choices
       .filter((c) => c && c.questionId && !used.has(c.questionId))
       .map((c, i) => {
@@ -114,8 +118,7 @@ export async function POST(req: NextRequest) {
           source: "ai",
         });
       }),
-    weeklyHours,
-    weeks
+    body
   );
 
   // 摘要可以交给 AI 写，但「是否超出时长预算」是程序算出来的事实，
@@ -131,6 +134,7 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
       weeklyHours,
       weeks,
+      weeklyGoal: body.weeklyGoal?.trim() || undefined,
       tasks,
       backlog,
       feedbacks: [],
