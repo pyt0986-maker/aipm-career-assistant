@@ -463,7 +463,7 @@ export default function Home() {
   async function handleAssessmentDone() {
     if (assessing) return;
     setAssessing(true);
-    setAssessNotice("AI 正在逐题读你的作答…");
+    setAssessNotice("助手正在判断中，逐题读你的作答…");
 
     const payload = QUESTIONS.map((q) => {
       const a = currentAnswer(q.id);
@@ -1131,7 +1131,7 @@ export default function Home() {
                     {questionIndex < QUESTIONS.length - 1
                       ? "下一题"
                       : assessing
-                        ? "AI 正在判断…"
+                        ? "助手正在判断中…"
                         : "生成诊断报告"}
                   </button>
                 </div>
@@ -1269,7 +1269,7 @@ export default function Home() {
                         rows={2}
                       />
                       <button className="btn btn-ghost" disabled={assessing} onClick={() => handleCorrection(r.questionId)}>
-                        {assessing ? "AI 正在重判…" : "提交纠正"}
+                        {assessing ? "助手正在重新判断中…" : "提交纠正"}
                       </button>
                     </div>
                   )}
