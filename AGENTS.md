@@ -43,6 +43,7 @@
 - **课程不能编**：只从 `lib/courses.ts` 里已核实的 B 站清单选，输出名称、链接、匹配依据、已核实起始章节、核验日期；无法核实的字段写「未知」，不要生成听起来合理的假链接。AI 只输出 `course_id` + 理由，名称和链接由程序从库里还原。
 - **密钥只在服务端**：模型 API key 只放 `.env.local` 或部署环境变量，绝不能进前端代码或提交到 GitHub。云服务只用公开配置初始化，不要手写 `/.cloud/**` fetch、不要引入 `@cloudbase/js-sdk` 或 Supabase `createClient`。
 - **登录才写云端**：`user_progress` 表是权威数据源，按 `owner_id` 做 RLS 行级隔离，只授权 `authenticated`。客户端永远不传 `owner_id`（由 `DEFAULT auth.uid()` 填充 + `WITH CHECK` 二次校验）；未登录游客可浏览但不保存，`scheduleFlush()` 在 `!currentUser` 时只标记 guest，绝不静默写本地存储冒充已保存。
+- **登录方式只有邮箱 / 手机号验证码**：用户明确不要 WorkBuddy 账号登录，不要再接回 OAuth。`sendOtp({ email } | { phone })` 与 `verifyOtp` 里 email/phone 二选一、验码渠道须与发码一致；手机号按大陆 11 位校验，SDK 自动归一化，应用代码不要重复加 `+86`。
 - **不承诺原音不留存**：音频由浏览器送它自己的语音识别服务，本项目只能保证自己不保存音频，无法证明厂商是否留存。转写文本要能查看、修改、放弃；只保存用户确认提交的文字。
 - **两套账别混**：DeepSeek Key（服务端 Route Handler）与 WorkBuddy 云服务（Auth + Database）是各自独立的配额与计费，计划生成的花费不走云服务。
 - **部署必须复用同一个 `applicationId`**：重新发布要用现有 `wbapp_` id 作为 `appId`，否则 reserved domain 变了、云登录的精确 Origin 校验会失败。`sharecode` 不变。

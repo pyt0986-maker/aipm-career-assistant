@@ -130,7 +130,9 @@ function profileFromUser(user: {
     ? rawName
     : user.email
       ? user.email.split("@")[0]
-      : "已登录用户";
+      : user.phone || user.phoneNumber
+        ? "手机用户"
+        : "已登录用户";
   return { userId, displayName: label, createdAt: now() };
 }
 
@@ -250,14 +252,22 @@ function scheduleFlush() {
   }, 500);
 }
 
-// ---------- 登录：邮箱验证码 ----------
+// ---------- 登录：邮箱 / 手机号验证码（email 与 phone 二选一） ----------
 
-type OtpChallenge = { email: string; verificationId: string; isExistingUser: boolean };
+export type LoginChannel = "email" | "phone";
+
+type OtpChallenge = {
+  channel: LoginChannel;
+  recipient: string;
+  verificationId: string;
+  isExistingUser: boolean;
+};
 let pendingOtp: OtpChallenge | null = null;
 
-function friendlyAuthError(message: string): string {
+function friendlyAuthError(message: string, channel?: LoginChannel): string {
   if (/not.?enabled|disabled|未打开|未开启/i.test(message)) {
-    return "邮箱登录还没在应用管理里开启，请到「设置 → 数据管理 → 应用 → 认证」打开邮箱登录，或改用 WorkBuddy 账号登录。";
+    const what = channel === "phone" ? "手机号" : channel === "email" ? "邮箱" : "验证码";
+    return `${what}登录还没在应用管理里开启，请到「设置 → 数据管理 → 应用 → 认证」打开${what}登录。`;
   }
   if (/rate|limit|429|too many/i.test(message)) {
     return "操作太频繁了，请稍等一会再试。";
@@ -265,27 +275,40 @@ function friendlyAuthError(message: string): string {
   return message || "操作失败，请重试";
 }
 
-export async function sendEmailCode(email: string): Promise<{ ok: boolean; message?: string }> {
-  const value = email.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+/** 发码：email 与 phone 互斥，由传入字段决定投递渠道。 */
+export async function sendLoginCode(
+  channel: LoginChannel,
+  value: string
+): Promise<{ ok: boolean; message?: string }> {
+  const input = value.trim();
+  if (channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)) {
     return { ok: false, message: "请输入正确的邮箱地址" };
   }
+  // 中国大陆号码：11 位、以 1 开头；SDK 会自动归一化成 +86 形式，应用不要重复处理。
+  if (channel === "phone" && !/^1\d{10}$/.test(input)) {
+    return { ok: false, message: "请输入正确的 11 位手机号" };
+  }
   try {
-    const sent = await getCloud().auth.sendOtp({ email: value });
-    if (sent.error) return { ok: false, message: friendlyAuthError(sent.error.message) };
+    // email / phone 必须只传一个，SDK 运行时也会校验，这里用两个分支保证不会同时出现。
+    const sent = channel === "email"
+      ? await getCloud().auth.sendOtp({ email: input })
+      : await getCloud().auth.sendOtp({ phone: input });
+    if (sent.error) return { ok: false, message: friendlyAuthError(sent.error.message, channel) };
     const data = sent.data as { verificationId: string; isExistingUser: boolean };
     pendingOtp = {
-      email: value,
+      channel,
+      recipient: input,
       verificationId: data.verificationId,
       isExistingUser: data.isExistingUser,
     };
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: friendlyAuthError(e instanceof Error ? e.message : "发送失败") };
+    return { ok: false, message: friendlyAuthError(e instanceof Error ? e.message : "发送失败", channel) };
   }
 }
 
-export async function verifyEmailCode(
+/** 验码并登录/注册。verify 时不重新发码；输错可用同一个 challenge 重试。 */
+export async function verifyLoginCode(
   token: string
 ): Promise<{ ok: boolean; user?: UserProfile; progress?: Progress; message?: string }> {
   const pending = pendingOtp;
@@ -293,14 +316,13 @@ export async function verifyEmailCode(
   const code = token.trim();
   if (!code) return { ok: false, message: "请输入收到的验证码" };
   try {
-    // 提交验证码时不重新发码；输错可以拿同一个 challenge 重试。
     const done = await getCloud().auth.verifyOtp({
-      email: pending.email,
+      ...(pending.channel === "email" ? { email: pending.recipient } : { phone: pending.recipient }),
       verificationId: pending.verificationId,
       isExistingUser: pending.isExistingUser,
       token: code,
     });
-    if (done.error) return { ok: false, message: friendlyAuthError(done.error.message) };
+    if (done.error) return { ok: false, message: friendlyAuthError(done.error.message, pending.channel) };
     pendingOtp = null;
     const restored = await bootstrap();
     if (!restored.user) return { ok: false, message: "登录成功但没能恢复会话，请刷新页面重试" };
@@ -308,66 +330,8 @@ export async function verifyEmailCode(
     if (!hasRow) await flushNow();
     return { ok: true, user: restored.user, progress: getProgress() };
   } catch (e) {
-    return { ok: false, message: friendlyAuthError(e instanceof Error ? e.message : "验证失败") };
+    return { ok: false, message: friendlyAuthError(e instanceof Error ? e.message : "验证失败", pending.channel) };
   }
-}
-
-/** WorkBuddy 账号登录：由 SDK 生成跳转地址，在同源标签页里打开。 */
-export async function startWorkBuddyLogin(): Promise<{ ok: boolean; message?: string }> {
-  try {
-    const url = new URL(window.location.href);
-    url.pathname = "/";
-    // 回调参数不能带过去，但应用自己的参数（sharecode 等）必须保留
-    for (const key of ["code", "state", "provider", "error"]) url.searchParams.delete(key);
-    const { data, error } = await getCloud().auth.signInWithOAuth({
-      provider: "workbuddy",
-      redirectTo: url.toString(),
-    });
-    if (error) return { ok: false, message: friendlyAuthError(error.message) };
-    if (!data?.url) return { ok: false, message: "没有拿到登录地址，请重试" };
-    window.location.assign(data.url);
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, message: friendlyAuthError(e instanceof Error ? e.message : "发起登录失败") };
-  }
-}
-
-/**
- * 页面启动时处理 OAuth 回调。只在 URL 带 code/error 时调用对应 handler，
- * 普通访问直接走 bootstrap 恢复会话。
- */
-export async function handleAuthCallback(): Promise<{
-  handled: boolean;
-  ok: boolean;
-  message?: string;
-}> {
-  const url = new URL(window.location.href);
-  const hasCode = url.searchParams.has("code");
-  const hasError = url.searchParams.has("error");
-  if (!hasCode && !hasError) return { handled: false, ok: true };
-
-  const provider = url.searchParams.get("provider");
-  if (provider !== "workbuddy") {
-    return { handled: true, ok: false, message: "登录回调缺少有效的登录方式，请重新登录" };
-  }
-  const handler = (getCloud().auth as unknown as {
-    handleWorkBuddyCallback?: () => Promise<{ error?: { message: string } }>;
-  }).handleWorkBuddyCallback;
-  if (typeof handler !== "function") {
-    return { handled: true, ok: false, message: "当前 SDK 不支持这种登录方式，请改用邮箱验证码" };
-  }
-  const result = await handler.call(getCloud().auth);
-  if (result?.error) {
-    return { handled: true, ok: false, message: friendlyAuthError(result.error.message) };
-  }
-  // 只删回调参数，保留 sharecode 等应用自己的参数
-  for (const key of ["code", "state", "provider", "error"]) url.searchParams.delete(key);
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  const restored = await bootstrap();
-  if (!restored.user) {
-    return { handled: true, ok: false, message: "授权成功但没能恢复会话，请重新登录" };
-  }
-  return { handled: true, ok: true };
 }
 
 export async function logout(): Promise<void> {

@@ -4,11 +4,12 @@
 
 ## Current State
 
-- Current task: **真实登录 + 云端存储已本地实现并验证**（2026-12-09）。云服务已激活，本地 `npm test` 23 项通过、`tsc --noEmit` 通过、`npm run build` 通过。
+- Current task: **登录方式改为「邮箱或手机号验证码」，去掉 WorkBuddy 登录**（2026-12-09 用户明确要求「不要 WorkBuddy 登录」）。代码已改完，本地 `npm test` 23 项 / `tsc --noEmit` / `npm run build` 全通过。
 - 权威数据源 = 云端 `user_progress` 表（RLS 按 `owner_id` 隔离，只授权 `authenticated`）；未登录游客可浏览不保存，四种未登录读写已用 SDK 实测返回 `42501`。
-- **尚未提交/推送 GitHub，尚未重新部署上线**：线上链接当前仍是接入真实登录之前的版本。发布必须复用同一个 `wbapp_9QnZxvsFu8cCAZlN4G4Xjo` 作为 `appId`，否则云登录 Origin 校验失败。
-- **唯一未闭环项**：真人邮箱「收码 → 登录 → 写入 → 退出 → 重登读回」无法自动验证（测试邮箱不可收件、Agent 邮箱未开通），需本人手动走一遍。验证码发送通道已测通。
-- Next step: 本人手动跑一次完整登录闭环 → 明确说「同步到线上」后重新部署 → 收集试用反馈。周反馈（PRD 第 ⑥ 项）用户明确暂缓，因为「还没一周无法给反馈」。
+- 历史：真实登录版已提交 `9434acd` 并推送 main，且已上线（部署工具报过 `SITES_START_FAILED`，但回滚重启的沙箱实际加载了新代码，线上 JS chunk 已验证含登录代码、sharecode 不变）。**本次邮箱/手机号改动尚未提交、尚未部署**。
+- 手机号发码通道已用 SDK 实测：`sendOtp({ phone })` 返回 verificationId，平台侧 Phone 开关已开，不需要用户去管理页开通。
+- **唯一未闭环项**：真人「收码 → 登录 → 写入 → 退出 → 重登读回」无法自动验证（测试环境收不到码/短信，Agent 邮箱未开通），需本人手动走一遍。
+- Next step: 提交并推送本次改动 → 用户明确说「同步到线上」后用同一 `appId` 重新部署 → 本人跑完整登录闭环 → 收集试用反馈。周反馈（PRD 第 ⑥ 项）用户明确暂缓，因为「还没一周无法给反馈」。
 - Blocked by: 无代码阻塞；端到端 OTP 验证受收件能力限制。
 
 ## Where it lives
@@ -41,12 +42,12 @@
 
 - 2026-12-08 按技术设计使用 DeepSeek 服务端接口；语音转写属首版，核实服务原音不留存后接入（后改为不承诺原音不留存）。
 - 2026-12-08 主力编码助手为 Codex；实际由 WorkBuddy 落地。
-- 2026-12-09 邮箱验证码 `sendOtp/verifyOtp` + WorkBuddy OAuth；`handleAuthCallback` 只处理带 `code/error` 且 `provider=workbuddy` 的回调，清理参数时保留 `sharecode`。
+- 2026-12-09 登录方式先做邮箱验证码 `sendOtp/verifyOtp` + WorkBuddy OAuth；**同日用户明确不要 WorkBuddy 登录**，改为「邮箱或手机号验证码」二选一。`lib/storage.ts` 暴露 `sendLoginCode(channel, value)` / `verifyLoginCode(token)`，pendingOtp 记 `channel`；彻底删掉 `startWorkBuddyLogin` / `handleAuthCallback` OAuth 分支和页面按钮。email/phone 在 sendOtp/verifyOtp 里互斥，验码渠道须与发码一致。
 
 ## Known Issues
 
-- **端到端真人闭环未验证**：验证码能发，但测试邮箱收不到码、Agent 邮箱未开通，无法自动完成真人 OTP 登录。未登录写库被拒绝已实测；完整「登录→写入→退出→重登读回」需本人手动确认。
-- **线上仍是旧构建**：真实登录代码尚未部署，公网链接跑的是 localStorage 版本。发布需用户明确指令 + 复用同一 `applicationId`。
+- **端到端真人闭环未验证**：邮箱与手机号发码通道都已用 SDK 实测能拿到 verificationId，但测试环境收不到码/短信、Agent 邮箱未开通，无法自动完成真人 OTP 登录。未登录写库被拒绝已实测；完整「登录→写入→退出→重登读回」需本人手动确认。
+- **本次邮箱/手机号改动尚未上线**：线上目前跑的是已接受的真实登录版（邮箱 + WorkBuddy），本轮去掉 WorkBuddy、加手机号的改动未提交未部署。发布需用户明确指令 + 复用同一 `applicationId`。
 - **周反馈与考察未做**：PRD 第 ⑥ 项（每周反馈、新题或作品考察、下周计划确认）没有入口。「本周自选目标」是生成计划时的**当周调整**，不是学完之后的复盘；别对外说成第 ⑥ 项已完成。用户因「还没一周无法给反馈」明确暂缓。
 - **语音不承诺原音不留存**：音频由浏览器送它自己的识别服务，本项目只保证自己不保存，厂商是否留存无法证明。
 - **课程只在 B 站**：选课范围锁定已核实的 6 门，换课只能在这 6 门里换。
@@ -66,10 +67,10 @@
 - [x] 生成计划前可填「这周想学什么」，程序在预算内预留一次练习（最多 30 分钟）
 - [x] `npm test` 23 项（q5 误判 11、纠正/撤回 6、预算排期 6）；typecheck / build 通过
 - [x] 部署上线 + 推送 GitHub（main 干净，截至上一版）
-- [x] **真实登录**：邮箱验证码 + WorkBuddy OAuth、会话恢复、退出、游客不保存、同步状态条
+- [x] **真实登录**：邮箱/手机号验证码二选一、会话恢复、退出、游客不保存、同步状态条（WorkBuddy OAuth 已按用户要求移除）
 - [x] **云端存储**：`user_progress` 表 + RLS owner-only + 未登录写库拒绝（实测 42501）
-- [x] **文档同步**：README / AGENTS.md / MEMORY.md 更新到真实登录状态
+- [x] **文档同步**：README / AGENTS.md / MEMORY.md 更新到邮箱/手机号登录状态
 - [ ] 真人 OTP 端到端闭环（本人手动）
-- [ ] 提交/推送本次改动 + 重新部署上线（待用户明确「同步到线上」）
+- [ ] 提交/推送本次邮箱/手机号改动 + 重新部署上线（待用户明确「同步到线上」）
 - [ ] 周反馈、新题或作品考察、下周计划确认
 - [ ] 本人与朋友的试用反馈记录

@@ -411,6 +411,33 @@ textarea { resize: vertical; min-height: 84px; }
 .sync-bar.sync-error { background: #fdeeee; border-color: #f2c4c4; color: #a12b2b; }
 
 .guest-chip { color: var(--warn); }
+.auth-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--bg-soft, #f4f6f9);
+  border: 1px solid var(--border, #e6e9ef);
+  border-radius: 10px;
+  padding: 4px;
+  margin-top: 18px;
+}
+.auth-tab {
+  flex: 1;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.auth-tab.active {
+  background: #fff;
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.auth-tab:disabled { cursor: not-allowed; opacity: 0.6; }
 .auth-loading { font-size: 13px; color: var(--text-muted); padding: 18px 0; }
 .auth-error {
   font-size: 12px;

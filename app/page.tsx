@@ -6,10 +6,8 @@ import {
   bootstrap,
   subscribeSync,
   getSyncInfo,
-  sendEmailCode,
-  verifyEmailCode,
-  startWorkBuddyLogin,
-  handleAuthCallback,
+  sendLoginCode,
+  verifyLoginCode,
   logout,
   flushNow,
   saveIntake,
@@ -115,7 +113,8 @@ export default function Home() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [stage, setStage] = useState<Stage>("login");
   const [booting, setBooting] = useState(true);
-  const [emailInput, setEmailInput] = useState("");
+  const [loginChannel, setLoginChannel] = useState<"email" | "phone">("email");
+  const [accountInput, setAccountInput] = useState("");
   const [codeInput, setCodeInput] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -173,13 +172,10 @@ export default function Home() {
     else setStage("intake");
   }
 
-  // 启动：先处理 OAuth 回调，再恢复云端会话；刷新页面、换设备都会走这里
+  // 启动：恢复云端会话；刷新页面、换设备登录同一账号都会走这里
   useEffect(() => {
     let alive = true;
     (async () => {
-      const callback = await handleAuthCallback();
-      if (!alive) return;
-      if (callback.handled && !callback.ok) setAuthError(callback.message ?? "登录失败，请重试");
       const { user: restored, progress } = await bootstrap();
       if (!alive) return;
       if (restored) applyProgress(restored, progress);
@@ -202,10 +198,10 @@ export default function Home() {
 
   async function handleSendCode(e?: React.SyntheticEvent) {
     e?.preventDefault();
-    if (authBusy || !emailInput.trim()) return;
+    if (authBusy || !accountInput.trim()) return;
     setAuthBusy(true);
     setAuthError("");
-    const result = await sendEmailCode(emailInput);
+    const result = await sendLoginCode(loginChannel, accountInput);
     setAuthBusy(false);
     if (!result.ok) { setAuthError(result.message ?? "验证码发送失败"); return; }
     setOtpSent(true);
@@ -216,28 +212,25 @@ export default function Home() {
     if (authBusy || !codeInput.trim()) return;
     setAuthBusy(true);
     setAuthError("");
-    const result = await verifyEmailCode(codeInput);
+    const result = await verifyLoginCode(codeInput);
     setAuthBusy(false);
     if (!result.ok || !result.user || !result.progress) {
       setAuthError(result.message ?? "登录失败，请重试");
       return;
     }
     applyProgress(result.user, result.progress);
-    setEmailInput("");
+    setAccountInput("");
     setCodeInput("");
     setOtpSent(false);
   }
 
-  async function handleWorkBuddyLogin() {
-    if (authBusy) return;
-    setAuthBusy(true);
+  function switchChannel(channel: "email" | "phone") {
+    if (authBusy || channel === loginChannel) return;
+    setLoginChannel(channel);
+    setAccountInput("");
+    setCodeInput("");
+    setOtpSent(false);
     setAuthError("");
-    const result = await startWorkBuddyLogin();
-    if (!result.ok) {
-      setAuthBusy(false);
-      setAuthError(result.message ?? "发起登录失败");
-    }
-    // 成功时页面会跳走，不需要在这里改状态
   }
 
   function handleGuest() {
@@ -600,37 +593,88 @@ export default function Home() {
         <section className="card">
           <h1 className="hero-title">登录后开始，进度跟着账号走</h1>
           <p className="hero-desc">
-            用邮箱收一次验证码即可注册或登录。你的回答会保存在云端，
+            用邮箱或手机号收一次验证码即可注册或登录。你的回答会保存在云端，
             换手机、换电脑登录同一个账号都能接着做；不同账号之间互相看不到。
           </p>
           {booting ? (
             <div className="auth-loading">正在恢复登录状态…</div>
           ) : (
             <>
-              <form onSubmit={otpSent ? handleVerifyCode : handleSendCode}>
-                <label className="field-label" htmlFor="email">
-                  邮箱
-                  <span className="field-hint">只用来登录，不会给你发营销邮件</span>
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => {
-                    setEmailInput(e.target.value);
-                    if (otpSent) { setOtpSent(false); setCodeInput(""); }
-                    setAuthError("");
-                  }}
-                  placeholder="name@example.com"
-                  autoComplete="email"
-                  spellCheck={false}
+              <div className="auth-tabs" role="tablist" aria-label="登录方式">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginChannel === "email"}
+                  className={`auth-tab ${loginChannel === "email" ? "active" : ""}`}
+                  onClick={() => switchChannel("email")}
                   disabled={authBusy}
-                />
+                >
+                  邮箱登录
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginChannel === "phone"}
+                  className={`auth-tab ${loginChannel === "phone" ? "active" : ""}`}
+                  onClick={() => switchChannel("phone")}
+                  disabled={authBusy}
+                >
+                  手机号登录
+                </button>
+              </div>
+              <form onSubmit={otpSent ? handleVerifyCode : handleSendCode}>
+                {loginChannel === "email" ? (
+                  <>
+                    <label className="field-label" htmlFor="account">
+                      邮箱
+                      <span className="field-hint">只用来登录，不会给你发营销邮件</span>
+                    </label>
+                    <input
+                      id="account"
+                      type="email"
+                      value={accountInput}
+                      onChange={(e) => {
+                        setAccountInput(e.target.value);
+                        if (otpSent) { setOtpSent(false); setCodeInput(""); }
+                        setAuthError("");
+                      }}
+                      placeholder="name@example.com"
+                      autoComplete="email"
+                      spellCheck={false}
+                      disabled={authBusy}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <label className="field-label" htmlFor="account">
+                      手机号
+                      <span className="field-hint">只用来接收一次验证码，不会给你发营销短信</span>
+                    </label>
+                    <input
+                      id="account"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={11}
+                      value={accountInput}
+                      onChange={(e) => {
+                        setAccountInput(e.target.value.replace(/\D/g, ""));
+                        if (otpSent) { setOtpSent(false); setCodeInput(""); }
+                        setAuthError("");
+                      }}
+                      placeholder="11 位手机号"
+                      autoComplete="tel"
+                      spellCheck={false}
+                      disabled={authBusy}
+                    />
+                  </>
+                )}
                 {otpSent && (
                   <>
                     <label className="field-label" htmlFor="code">
                       验证码
-                      <span className="field-hint">填邮箱里收到的那串数字；填错可以用同一个验证码重试</span>
+                      <span className="field-hint">
+                        {loginChannel === "email" ? "填邮箱里收到的" : "填短信里收到的"}那串数字；填错可以用同一个验证码重试
+                      </span>
                     </label>
                     <input
                       id="code"
@@ -649,7 +693,7 @@ export default function Home() {
                 <button
                   type="submit"
                   className="btn btn-primary btn-block"
-                  disabled={authBusy || !emailInput.trim() || (otpSent && !codeInput.trim())}
+                  disabled={authBusy || !accountInput.trim() || (otpSent && !codeInput.trim())}
                 >
                   {authBusy ? "处理中…" : otpSent ? "登录 / 注册" : "发送验证码"}
                 </button>
@@ -664,22 +708,13 @@ export default function Home() {
                   重新发送验证码
                 </button>
               )}
-              <div className="auth-divider">或</div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-block auth-secondary"
-                onClick={handleWorkBuddyLogin}
-                disabled={authBusy}
-              >
-                使用 WorkBuddy 登录
-              </button>
               <button type="button" className="guest-link" onClick={handleGuest}>
                 先随便逛逛，不保存内容
               </button>
             </>
           )}
           <div className="notice">
-            说明：邮箱验证码与 WorkBuddy 账号都是真实登录；进度存在云端数据库并按账号隔离。
+            说明：邮箱验证码和手机号验证码都是真实登录；进度存在云端数据库并按账号隔离。
             未登录时也能完整体验，但内容不会保存。情境题判断走本地规则，学习计划已接入 DeepSeek（需配置密钥）。
           </div>
         </section>
