@@ -9,6 +9,7 @@ import {
   sendLoginCode,
   verifyLoginCode,
   logout,
+  renameUser,
   flushNow,
   saveIntake,
   saveAssessment,
@@ -120,6 +121,10 @@ export default function Home() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
   const [syncInfo, setSyncInfo] = useState<SyncInfo>(getSyncInfo());
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameInput, setRenameInput] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState("");
   const [intake, setIntake] = useState<IntakeState>({ skills: [], openAnswers: [] });
   const [skillQuery, setSkillQuery] = useState("");
   const [customSkill, setCustomSkill] = useState("");
@@ -253,6 +258,44 @@ export default function Home() {
     setPlanNotice("");
     setOtpSent(false);
     setCodeInput("");
+    setRenameOpen(false);
+    setRenameError("");
+  }
+
+  function openRename() {
+    if (!user) return;
+    setRenameInput(user.displayName);
+    setRenameError("");
+    setRenameOpen(true);
+  }
+
+  async function submitRename(e: React.FormEvent) {
+    e.preventDefault();
+    if (renameBusy) return;
+    setRenameBusy(true);
+    setRenameError("");
+    const result = await renameUser(renameInput);
+    setRenameBusy(false);
+    if (!result.ok || !result.user) {
+      setRenameError(result.message ?? "改名失败，请重试");
+      return;
+    }
+    setUser(result.user);
+    setRenameOpen(false);
+  }
+
+  async function resetToAccountName() {
+    if (renameBusy || !user) return;
+    setRenameBusy(true);
+    setRenameError("");
+    const result = await renameUser(user.account);
+    setRenameBusy(false);
+    if (!result.ok || !result.user) {
+      setRenameError(result.message ?? "恢复失败，请重试");
+      return;
+    }
+    setUser(result.user);
+    setRenameOpen(false);
   }
 
   function toggleSkill(name: string) {
@@ -562,7 +605,15 @@ export default function Home() {
         </div>
         {user ? (
           <div className="user-chip">
-            <span>{user.displayName}</span>
+            <button
+              type="button"
+              className="user-name-btn"
+              onClick={openRename}
+              title="点击修改显示名字"
+            >
+              {user.displayName}
+              <span className="user-name-edit" aria-hidden="true">✎</span>
+            </button>
             <button onClick={handleLogout}>退出</button>
           </div>
         ) : stage !== "login" ? (
@@ -577,6 +628,48 @@ export default function Home() {
         <div className={`sync-bar sync-${syncInfo.status}`} role="status">
           {syncInfo.message ||
             (user ? "内容会自动保存到云端" : "还没登录，这一遍的内容不会保存")}
+        </div>
+      )}
+
+      {renameOpen && user && (
+        <div className="modal-backdrop" onClick={() => !renameBusy && setRenameOpen(false)}>
+          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="rename-title" onClick={(e) => e.stopPropagation()}>
+            <h2 id="rename-title" className="modal-title">改个名字</h2>
+            <p className="modal-desc">
+              现在显示的是你的登录账号。你可以取一个自己喜欢的名字，别人看到的就是这个名字；名字会跟着账号存到云端，换设备也在。
+            </p>
+            <form onSubmit={submitRename}>
+              <label className="field-label" htmlFor="rename-input">
+                显示名字
+                <span className="field-hint">最多 24 个字，留空会恢复成账号名</span>
+              </label>
+              <input
+                id="rename-input"
+                type="text"
+                value={renameInput}
+                onChange={(e) => { setRenameInput(e.target.value); setRenameError(""); }}
+                placeholder={user.account}
+                maxLength={24}
+                autoFocus
+                disabled={renameBusy}
+              />
+              {renameError && <div className="auth-error" role="alert">{renameError}</div>}
+              <div className="modal-actions">
+                <button type="submit" className="btn btn-primary" disabled={renameBusy || !renameInput.trim()}>
+                  {renameBusy ? "保存中…" : "保存名字"}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setRenameOpen(false)} disabled={renameBusy}>
+                  取消
+                </button>
+                {user.isCustomName && (
+                  <button type="button" className="btn btn-ghost modal-reset" onClick={resetToAccountName} disabled={renameBusy}>
+                    恢复账号名
+                  </button>
+                )}
+              </div>
+            </form>
+            <p className="modal-foot">登录账号：{user.account}（改名字不会改账号）</p>
+          </div>
         </div>
       )}
 

@@ -32,7 +32,12 @@ export interface OpenAnswer {
 
 export interface UserProfile {
   userId: string;
+  /** 登录账号原文（邮箱或手机号），用作默认显示名，也用于「恢复账号名」。 */
+  account: string;
+  /** 当前显示名：自定义名优先，否则等于 account。 */
   displayName: string;
+  /** displayName 是否来自用户自定义（而不是登录账号）。 */
+  isCustomName: boolean;
   createdAt: string;
 }
 
@@ -115,25 +120,44 @@ function now(): string {
   return new Date().toISOString();
 }
 
-/** 把会话用户映射成页面用的展示信息，不往日志或界面输出完整邮箱/手机号。 */
-function profileFromUser(user: {
-  id?: string;
-  uid?: string;
-  email?: string;
-  phone?: string;
-  phoneNumber?: string;
-  name?: string;
-}): UserProfile {
+/**
+ * 把会话用户映射成页面用的展示信息。
+ *
+ * 注意：SDK 的 `getSession().user` 是精简过的，**不带 email / phone**，
+ * 账号在 `raw` 里（TCB 原始 user 对象）。所以这里依次从顶层字段和 raw 里找，
+ * 拿不到才退回"已登录用户"。账号按用户要求完整展示（是他自己的账号），
+ * 但不写进任何日志。
+ */
+function profileFromUser(
+  user: {
+    id?: string;
+    uid?: string;
+    email?: string;
+    phone?: string;
+    name?: string;
+    raw?: Record<string, unknown>;
+  },
+  ownerName?: string | null
+): UserProfile {
   const userId = user.id ?? user.uid ?? "unknown";
-  const rawName = user.name?.trim();
-  const label = rawName
-    ? rawName
-    : user.email
-      ? user.email.split("@")[0]
-      : user.phone || user.phoneNumber
-        ? "手机用户"
-        : "已登录用户";
-  return { userId, displayName: label, createdAt: now() };
+  const raw = user.raw ?? {};
+  const str = (v: unknown): string | undefined =>
+    typeof v === "string" && v.trim() ? v.trim() : undefined;
+  const account =
+    str(user.email) ??
+    str(user.phone) ??
+    str(raw.email) ??
+    str(raw.phone_number) ??
+    str(raw.phone) ??
+    "已登录用户";
+  const custom = str(ownerName);
+  return {
+    userId,
+    account,
+    displayName: custom ?? account,
+    isCustomName: Boolean(custom),
+    createdAt: now(),
+  };
 }
 
 /**
@@ -155,7 +179,7 @@ export async function bootstrap(): Promise<{ user: UserProfile | null; progress:
   currentUser = profileFromUser(session.user ?? {});
   const { data, error } = await cloud.database
     .from("user_progress")
-    .select("id, intake, assessment, plan")
+    .select("id, owner_name, intake, assessment, plan")
     .maybeSingle();
 
   if (error) {
@@ -166,6 +190,8 @@ export async function bootstrap(): Promise<{ user: UserProfile | null; progress:
   if (data) {
     rowId = data.id;
     hasRow = true;
+    // 云端存了自定义名字就用它，否则退回账号名
+    currentUser = profileFromUser(session.user ?? {}, data.owner_name);
     cache = {
       intake: (data.intake as IntakeState) ?? EMPTY_INTAKE,
       assessment: (data.assessment as AssessmentState) ?? EMPTY_ASSESSMENT,
@@ -237,6 +263,65 @@ export async function flushNow(): Promise<{ ok: boolean; message?: string }> {
   })();
   await pendingFlush;
   return { ok: syncInfo.status === "saved", message: syncInfo.message };
+}
+
+/**
+ * 改显示名。名字只存在 user_progress.owner_name，跟账号走、换设备可见。
+ * 传空字符串或传账号原文 = 恢复成默认账号名（云端存 null）。
+ * 刚登录、云端还没建行时也能改：插入一行只带名字和空进度，不碰其他数据。
+ */
+export async function renameUser(
+  name: string
+): Promise<{ ok: boolean; user?: UserProfile; message?: string }> {
+  if (!currentUser) return { ok: false, message: "请先登录后再改名" };
+  const clean = name.trim().slice(0, 24);
+  if (!clean) return { ok: false, message: "名字不能为空" };
+  const isDefault = clean === currentUser.account;
+  const ownerName = isDefault ? null : clean;
+
+  try {
+    const cloud = getCloud();
+    const { data: session, error: authError } = await cloud.auth.getSession();
+    if (authError || !session) {
+      return { ok: false, message: "登录状态已失效，请重新登录后再改名" };
+    }
+    if (hasRow && rowId !== null) {
+      const result = await cloud.database
+        .from("user_progress")
+        .update({ owner_name: ownerName, updated_at: now() })
+        .eq("id", rowId)
+        .select("id");
+      if (!result.error && Array.isArray(result.data) && result.data.length === 0) {
+        return { ok: false, message: "改名被拒绝：这条记录不属于当前账号" };
+      }
+      if (result.error) return { ok: false, message: `改名失败：${result.error.message}` };
+    } else {
+      const result = await cloud.database
+        .from("user_progress")
+        .insert({
+          owner_name: ownerName,
+          intake: cache.intake,
+          assessment: cache.assessment,
+          plan: cache.plan,
+          updated_at: now(),
+        })
+        .select("id");
+      if (result.error) return { ok: false, message: `改名失败：${result.error.message}` };
+      const inserted = Array.isArray(result.data) ? result.data[0] : null;
+      if (inserted && typeof (inserted as { id?: unknown }).id === "number") {
+        rowId = (inserted as { id: number }).id;
+        hasRow = true;
+      }
+    }
+    currentUser = {
+      ...currentUser,
+      displayName: isDefault ? currentUser.account : clean,
+      isCustomName: !isDefault,
+    };
+    return { ok: true, user: currentUser };
+  } catch (e) {
+    return { ok: false, message: `改名失败：${e instanceof Error ? e.message : "网络异常"}` };
+  }
 }
 
 /** 防抖写入：输入停止 500ms 后同步一次，避免每个字都打一次网络请求。 */
