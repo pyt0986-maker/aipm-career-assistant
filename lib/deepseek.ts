@@ -4,10 +4,10 @@
  * 安全边界：
  * - 只在服务端调用，Key 从 process.env.DEEPSEEK_API_KEY 读取，绝不返回前端。
  * - 强约束 JSON 输出（response_format: json_object），解析失败抛错由调用方降级。
- * - 模型：deepseek-chat（已用真实 Key 探测可用；writing 时用 temperature=0.2 保证稳定）。
+ * - 使用 Flash 的非思考模式生成结构化结果。
  */
 const API_URL = "https://api.deepseek.com/chat/completions";
-const MODEL = "deepseek-chat";
+const MODEL = "deepseek-flash";
 
 export function hasApiKey(): boolean {
   return Boolean(process.env.DEEPSEEK_API_KEY && process.env.DEEPSEEK_API_KEY.trim());
@@ -36,6 +36,7 @@ export async function callDeepSeekJSON<T>(system: string, user: string, timeoutM
           { role: "user", content: user },
         ],
         response_format: { type: "json_object" },
+        thinking: { type: "disabled" },
         temperature: 0.2,
         max_tokens: 2048,
       }),

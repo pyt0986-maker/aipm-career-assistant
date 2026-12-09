@@ -41,7 +41,7 @@
 ## 技术栈
 
 - Next.js 14（App Router）+ TypeScript + 普通 CSS
-- DeepSeek `deepseek-chat`（服务端 Route Handler 调用，Key 不出服务端）
+- DeepSeek `deepseek-flash`（服务端 Route Handler 调用，Key 不出服务端）
 - 认证与存储：WorkBuddy 云服务（Auth + Database），`@tencent-ai/workbuddy-cloud-sdk@dev`
 
 ## 本地运行
