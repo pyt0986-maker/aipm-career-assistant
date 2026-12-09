@@ -1,4 +1,5 @@
 "use client";
+import { apiUrl } from "@/lib/api-url";
 import { useEffect, useState } from "react";
 import type { LearningPlan } from "@/lib/plan";
 import { reviewDue, reviewWeek, type WeeklyReview } from "@/lib/review";
@@ -30,7 +31,7 @@ export default function WeekReview({plan, onSave}: {plan: LearningPlan; onSave: 
     const prior = [...(plan.reviews ?? [])].reverse().find(r => r.topic === topic.trim() && r.evidence)?.evidence ?? "";
     const input = {topic:topic.trim(), reflection, unplanned, evidence, prior, preferences};
     try {
-      const res = await fetch("/api/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+      const res = await fetch(apiUrl("/api/review"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
       if (!res.ok) throw new Error();
       const data = await res.json();
       setDraft({planId:plan.id,week,date:new Date().toISOString(), tasks:tasks.map(t => ({id:t.id,title:t.title,status:statuses[t.id]})),

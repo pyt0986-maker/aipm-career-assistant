@@ -31,6 +31,7 @@ import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection, type AssessmentResult } from "@/lib/assess";
 import { scheduleTasks } from "@/lib/plan";
 import type { LearningPlan, PlanTask, PlanVersions, SwapAction } from "@/lib/plan";
+import { apiUrl } from "@/lib/api-url";
 
 /**
  * 技能清单来源：调研报告里的岗位样本（大禹节水 AI 应用产品经理 /
@@ -340,7 +341,7 @@ export default function Home() {
     if (isPreset || liveCourses.some((c) => c.skill === name)) return;
     setCourseSearchNote(`正在为「${name}」找已核实的 B 站课程…`);
     try {
-      const res = await fetch("/api/courses/search", {
+      const res = await fetch(apiUrl("/api/courses/search"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ skill: name }),
@@ -443,7 +444,7 @@ export default function Home() {
     payload: { questionId: string; answer: string; choice?: string; skipped: boolean }[]
   ): Promise<{ results: AssessmentResult[]; degraded?: string } | null> {
     try {
-      const res = await fetch("/api/assess", {
+      const res = await fetch(apiUrl("/api/assess"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: payload }),
@@ -461,7 +462,7 @@ export default function Home() {
   async function handleAssessmentDone() {
     if (assessing) return;
     setAssessing(true);
-    setAssessNotice("AI 正在逐题读你的作答…");
+    setAssessNotice("助手正在判断中，逐题读你的作答…");
 
     const payload = QUESTIONS.map((q) => {
       const a = currentAnswer(q.id);
@@ -604,7 +605,7 @@ export default function Home() {
       const corrections = assessment.results
         .filter((r) => r.corrected)
         .map((r) => `${r.dimension}：${r.evidence}`);
-      const res = await fetch("/api/plan", {
+      const res = await fetch(apiUrl("/api/plan"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1093,7 +1094,7 @@ export default function Home() {
                     {questionIndex < QUESTIONS.length - 1
                       ? "下一题"
                       : assessing
-                        ? "AI 正在判断…"
+                        ? "助手正在判断中…"
                         : "生成诊断报告"}
                   </button>
                 </div>
@@ -1231,7 +1232,7 @@ export default function Home() {
                         rows={2}
                       />
                       <button className="btn btn-ghost" disabled={assessing} onClick={() => handleCorrection(r.questionId)}>
-                        {assessing ? "AI 正在重判…" : "提交纠正"}
+                        {assessing ? "助手正在重新判断中…" : "提交纠正"}
                       </button>
                     </div>
                   )}

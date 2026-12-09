@@ -1,4 +1,5 @@
 "use client";
+import { apiUrl } from "@/lib/api-url";
 import { useState } from "react";
 import type { LearningPlan, PlanTask } from "@/lib/plan";
 
@@ -15,7 +16,7 @@ export default function CourseChange({task,plan,onApply}:{task:PlanTask;plan:Lea
     setBusy(true); setMessage(""); setCandidate(null);
     try {
       const history=plan.feedbacks.filter(f=>f.taskId===task.id).flatMap(f=>[f.beforeCourseId,f.afterCourseId]);
-      const res=await fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task,feedback:note,checkpoint:point,history})});
+      const res=await fetch(apiUrl("/api/feedback"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task,feedback:note,checkpoint:point,history})});
       if (!res.ok) throw new Error();
       const data=await res.json();
       if (!data.task) {setMessage(data.reason || "没有找到匹配的课程。");return;}
