@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import WeekReview from "@/components/WeekReview";
+import CourseChange from "@/components/CourseChange";
+import { applyCourseChange, type WeeklyReview } from "@/lib/review";
 import VoiceTextarea from "@/components/VoiceTextarea";
 import {
   bootstrap,
@@ -154,10 +157,6 @@ export default function Home() {
   const [weeks, setWeeks] = useState("6");
   const [planLoading, setPlanLoading] = useState(false);
   const [planNotice, setPlanNotice] = useState("");
-  const [feedbackFor, setFeedbackFor] = useState<string | null>(null);
-  const [feedbackText, setFeedbackText] = useState("");
-  const [swappingTask, setSwappingTask] = useState<string | null>(null);
-
   // 订阅云端保存状态：登录/保存/失败都如实显示在页面上，不静默降级
   useEffect(() => subscribeSync(setSyncInfo), []);
 
@@ -600,6 +599,8 @@ export default function Home() {
     setPlanLoading(true);
     setPlanNotice("");
     try {
+      const basePlan = getProgress().plan.confirmedPlan;
+      const lastReview = basePlan?.reviews?.at(-1);
       const corrections = assessment.results
         .filter((r) => r.corrected)
         .map((r) => `${r.dimension}：${r.evidence}`);
@@ -621,6 +622,8 @@ export default function Home() {
             name: s.name, familiarity: s.familiarity, example: s.example?.trim() || undefined,
           })),
           corrections,
+          reviewContext: lastReview ? { goal:lastReview.nextGoal, preference:lastReview.preferences, judgement:lastReview.judgement, evidence:lastReview.quote } : undefined,
+          excludedCourseIds: basePlan?.feedbacks.map(f => f.beforeCourseId),
           // 用户自定义技能实时找到的课程：只传 BV 号，服务端会重新核实真实字段
           extraCourses: liveCourses,
         }),
@@ -628,7 +631,7 @@ export default function Home() {
       const data = await res.json();
       if (requestId !== planRequest.current) return;
       if (!res.ok || !data.plan) throw new Error(data.error || "生成失败");
-      const next = data.plan as LearningPlan;
+      const next: LearningPlan = { ...data.plan, reviews: basePlan?.reviews ?? [] };
       setPlan(next);
       savePlan(next);
       if (data.degraded) {
@@ -649,60 +652,20 @@ export default function Home() {
     }
   }
 
-  async function handleSwap(taskId: string) {
-    if (!plan || !feedbackText.trim() || swappingTask) return;
-    setSwappingTask(taskId);
-    const task = plan.tasks.find((t) => t.id === taskId);
-    if (!task) return;
-    try {
-      const history = plan.feedbacks
-        .filter((f) => f.taskId === taskId)
-        .map((f) => f.afterCourseId);
-      const res = await fetch("/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task, feedback: feedbackText.trim(), history }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.task) throw new Error(data.error || "换课失败");
-      const updatedTask = data.task as PlanTask;
-      const record = {
-        id: `fb_${Date.now()}`,
-        taskId,
-        questionId: task.questionId,
-        text: feedbackText.trim(),
-        action: data.action as SwapAction,
-        reason: data.reason || "",
-        beforeCourseId: task.courseId,
-        afterCourseId: updatedTask.courseId,
-        source: updatedTask.source,
-        createdAt: new Date().toISOString(),
-      };
-      const next: LearningPlan = {
-        ...plan,
-        ...scheduleTasks([...plan.tasks.map(t => t.id === taskId ? updatedTask : t), ...(plan.backlog ?? [])], plan.weeklyHours, plan.weeks),
-        confirmed: false,
-        feedbacks: [...plan.feedbacks, record],
-      };
-      setPlan(next);
-      savePlan(next);
-      setFeedbackFor(null);
-      setFeedbackText("");
-      setPlanNotice(
-        data.degraded
-          ? `AI 暂时不可用，已按你的反馈用本地规则换课（${data.action}）。`
-          : `已按你的反馈调整（${data.action}）。`
-      );
-    } catch (e) {
-      setPlanNotice(`换课失败：${e instanceof Error ? e.message : "未知错误"}，请重试。`);
-    } finally {
-      setSwappingTask(null);
-    }
+  function finishReview(review: WeeklyReview) {
+    if (!plan?.confirmed || plan.reviews?.some(r => r.planId === review.planId && r.week === review.week)) return;
+    const next = {...plan, reviews:[...(plan.reviews ?? []),review]};
+    savePlan(next);
+    setPlan(next);
+    setWeeklyGoal(review.nextGoal);
+    setWeeks("1");
+    setStage("result");
+    setPlanNotice("周总结已确认。核对下周目标和可用时间，再生成新草稿。");
   }
 
   function handleConfirmPlan() {
     if (!plan) return;
-    const next = { ...plan, confirmed: true };
+    const next = { ...plan, confirmed: true, confirmedAt: plan.confirmedAt ?? new Date().toISOString() };
     setPlan(next);
     savePlan(next);
     setPlanNotice(user ? "计划已确认并保存，登录同一账号可回看。" : "计划已确认 · 还没登录，内容不会保存");
@@ -1348,7 +1311,7 @@ export default function Home() {
 
           <p>{plan.confirmed ? "当前查看：已确认计划" : "当前查看：计划草稿"}</p>
           {(plan.confirmed ? getProgress().plan.draft : getProgress().plan.confirmedPlan) && (
-            <button className="link-btn" disabled={planLoading || !!swappingTask} onClick={() => {
+            <button className="link-btn" disabled={planLoading} onClick={() => {
               const versions = getProgress().plan;
               const other = plan.confirmed ? versions.draft : versions.confirmedPlan;
               if (!other) return;
@@ -1359,6 +1322,7 @@ export default function Home() {
               setPlanNotice("");
             }}>{plan.confirmed ? "继续编辑草稿" : "查看已确认计划"}</button>
           )}
+          {plan.confirmed && <WeekReview key={plan.id+"-"+(plan.reviews?.length ?? 0)} plan={plan} onSave={finishReview}/>}
           <div className="plan-meta">
             <div className="plan-meta-item">
               <span className="plan-meta-num">{plan.weeklyHours}</span>
@@ -1444,41 +1408,11 @@ export default function Home() {
                       <div className="task-adjusted">已按你的反馈调整 {task.feedbackCount} 次</div>
                     )}
 
-                    {task.id !== "weekly-goal" && <div className="task-feedback">
-                      {feedbackFor === task.id ? (
-                        <div className="feedback-box">
-                          <VoiceTextarea
-                            key={task.id}
-                            value={feedbackText}
-                            onChange={setFeedbackText}
-                            placeholder="说说哪里不合适，比如：废话太多、太难了、想要更基础的、这个用不上"
-                            rows={2}
-                          />
-                          <div className="feedback-actions">
-                            <button
-                              className="btn btn-ghost"
-                              onClick={() => { setFeedbackFor(null); setFeedbackText(""); }}
-                            >
-                              取消
-                            </button>
-                            <button
-                              className="btn btn-primary"
-                              onClick={() => handleSwap(task.id)}
-                              disabled={!feedbackText.trim() || swappingTask === task.id}
-                            >
-                              {swappingTask === task.id ? "正在调整…" : "提交反馈并换课"}
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          className="link-btn"
-                          onClick={() => { setFeedbackFor(task.id); setFeedbackText(""); }}
-                        >
-                          这门不合适？说一句，当场换一门 ▸
-                        </button>
-                      )}
-                    </div>}
+                    {task.courseId !== "practice" && <CourseChange key={plan.id+task.id+task.courseId} task={task} plan={plan}
+                      onApply={(replacement,note) => {
+                        const next = applyCourseChange(plan,task,replacement,note);
+                        setPlan(next); savePlan(next); setPlanNotice("已换课，其他任务和复盘日期保持原安排。");
+                      }}/>}
                   </div>
                 ))}
             </div>
@@ -1501,11 +1435,11 @@ export default function Home() {
           )}
 
           {goalField}
-          <button className="btn btn-ghost" onClick={handleGeneratePlan} disabled={planLoading || !!swappingTask}>
+          <button className="btn btn-ghost" onClick={handleGeneratePlan} disabled={planLoading}>
             {planLoading ? "正在调整…" : "按当前目标重新生成草稿"}
           </button>
           <button className="btn btn-primary btn-block" onClick={handleConfirmPlan}
-            disabled={plan.confirmed || planLoading || !!swappingTask || weeklyGoal.trim() !== (plan.weeklyGoal ?? "")}>
+            disabled={plan.confirmed || planLoading || weeklyGoal.trim() !== (plan.weeklyGoal ?? "")}>
             {plan.confirmed ? "计划已确认 ✓" : "确认这份计划"}
           </button>
           <div className="save-status">

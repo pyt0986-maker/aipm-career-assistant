@@ -116,3 +116,21 @@ test("确认 A 后生成草稿 B，刷新仍保留 A，确认 B 后才替换", (
   });
   assert.deepEqual(plan.readPlanVersions(b), { confirmedPlan: null, draft: b });
 });
+
+const review = load("lib/review.ts");
+test("确认后的第七个日历日提醒，同周换课不改预算、周次和复盘日", () => {
+  const a = task("a", 30), b = task("b", 20);
+  const original = {id:"p",confirmed:true,createdAt:"2026-11-01",confirmedAt:"2026-12-09T15:00:00",tasks:[a,b],feedbacks:[]};
+  const next = review.applyCourseChange(original,a,{...a,courseId:"new",minutes:120},"已学到第三章");
+  assert.equal(review.reviewDue(next).getDate(),16);
+  assert.equal(next.tasks[0].minutes,30);
+  assert.equal(next.tasks[1],b);
+  assert.equal(next.feedbacks[0].text,"已学到第三章");
+  assert.equal(review.reviewWeek({...next,reviews:[{planId:"p",week:1}]}),2);
+});
+test("复盘需原话，有本周作品但缺可比上周作品时不写进步",()=>{
+  const ai = {quote:"验收标准", judgement:"写出了验收标准", priorQuote:"仅有描述",change:"补上了验收条件"};
+  assert.equal(review.verifiedReview(ai,"喜欢短课","仅有描述").judgement,"能力待确认");
+  assert.equal(review.verifiedReview(ai,"验收标准","").change,"");
+  assert.equal(review.verifiedReview(ai,"验收标准","仅有描述").change,ai.change);
+});
