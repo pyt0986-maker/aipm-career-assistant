@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3100",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/q5-assessment.test.mjs tests/correction.test.mjs tests/plan-budget.test.mjs"
+    "test": "node --test tests/q5-assessment.test.mjs tests/correction.test.mjs tests/plan-budget.test.mjs tests/skill-familiarity.test.mjs"
   },
   "dependencies": {
     "@tencent-ai/workbuddy-cloud-sdk": "dev",

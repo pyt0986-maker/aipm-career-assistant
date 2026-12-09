@@ -16,7 +16,7 @@
 - `npm run dev` — 本地启动，固定端口 3100（`http://localhost:3100`）
 - `npm run build` — 构建检查
 - `npm run typecheck` — `tsc --noEmit`
-- `npm test` — 跑 `tests/` 下 23 项断言（node --test），改判分或排期逻辑后必跑
+- `npm test` — 跑 `tests/` 下 28 项断言（node --test），改判分或排期逻辑后必跑
 
 模型密钥放 `.env.local` 的 `DEEPSEEK_API_KEY`，该文件已在 `.gitignore` 中。无 Key 时应用自动降级为本地规则，不报错。登录与云存储用 `lib/cloud.ts` 里的应用公开配置（`endpoint` / `oauthRelayBaseUrl` / `publishableKey`），这些是面向终端用户的公开值，不是密钥；真正的数据面凭证留在服务端。
 

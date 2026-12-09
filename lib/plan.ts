@@ -75,6 +75,14 @@ export interface LearningPlan {
   summary: string;
 }
 
+/** 技能的熟悉程度；null = 用户没有勾选这项技能（视作未接触） */
+export type SkillFamiliarity = "熟悉" | "一般" | "不确定";
+export interface SkillPreference {
+  name: string;
+  familiarity: SkillFamiliarity | null;
+  group?: string;
+}
+
 /** 计划生成请求（前端 → 服务端） */
 export interface PlanRequest {
   weeklyHours: number;
@@ -83,6 +91,8 @@ export interface PlanRequest {
   results: Pick<AssessmentResult, "questionId" | "dimension" | "status" | "gap" | "nextExercise">[];
   /** 已确认的纠正文本，作为补充证据 */
   corrections?: string[];
+  /** 用户点的技能标签及熟悉度，用于安排技能练习（含没勾选的未接触技能） */
+  skills?: SkillPreference[];
 }
 
 /** 换课请求（前端 → 服务端） */
@@ -217,6 +227,54 @@ export function hydrateTask(
   };
 }
 
+/**
+ * 按技能熟悉度生成技能练习任务。
+ *
+ * 规则（用户明确要求）：没点标签=还没接触→练最多；「一般」次之；「熟悉」最少（不重复安排）。
+ * 用「时长 + 名额」两个维度同时体现强弱：未接触 30 分钟/项且名额最多，熟悉不单独排。
+ * 技能是具体工具能力（Excel / Figma / AI 工具应用），课程库只按诊断维度 q1-q6 挂课，
+ * 没有对口的已核实课程，所以技能任务一律走「自主练习」，绝不编造课程。
+ */
+export function buildSkillTasks(
+  skills: SkillPreference[] = []
+): { tasks: PlanTask[]; omitted: number } {
+  const rank = (f: SkillFamiliarity | null) =>
+    f === null ? 0 : f === "不确定" ? 1 : f === "一般" ? 2 : 3;
+  const CAP = [4, 3, 2, 0];      // 未接触 / 不确定 / 一般 / 熟悉 的名额
+  const MINUTES = [30, 25, 20, 0];
+  const LABEL = ["还没接触过", "标了「不确定」", "标了「一般」", "标了「熟悉」"];
+
+  const sorted = [...skills].sort((a, b) => rank(a.familiarity) - rank(b.familiarity));
+  const used = [0, 0, 0, 0];
+  const tasks: PlanTask[] = [];
+  let omitted = 0;
+
+  for (const s of sorted) {
+    const name = s.name?.trim();
+    if (!name) continue;
+    const r = rank(s.familiarity);
+    if (r === 3 || used[r] >= CAP[r] || tasks.length >= 6) {
+      omitted++;
+      continue;
+    }
+    used[r]++;
+    tasks.push({
+      ...hydrateTask({
+        id: `skill_${tasks.length}_${encodeURIComponent(name).slice(0, 12)}`,
+        questionId: `skill_${tasks.length}`,
+        dimension: `技能·${name}`,
+        week: 1,
+        courseId: "practice",
+        source: "local-rules",
+        reason: `你在这项技能上${LABEL[r]}，所以安排了${r === 0 ? "最多" : "一次"}上手练习${r === 0 ? "——没接触过的先补" : ""}。`,
+        exercise: `用「${name}」做一件你手头真实的小事：写下具体步骤、用到了什么、卡在哪里。`,
+      }),
+      minutes: MINUTES[r],
+    });
+  }
+  return { tasks, omitted };
+}
+
 /** 自选目标练习时长：最多 30 分钟，但不能超过用户给的一周预算，否则会被排进候补清单。 */
 export function goalPracticeMinutes(weeklyHours: number): number {
   return Math.min(30, Math.max(1, Math.round(weeklyHours * 60)));
@@ -270,14 +328,20 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
     });
   });
 
+  // 技能练习与诊断课程一起排期：没接触 / 一般 / 不确定的技能优先补，熟悉的暂不重复安排
+  const { tasks: skillTasks, omitted: omittedSkills } = buildSkillTasks(req.skills);
+  const allTasks = [...skillTasks, ...tasks];
   // 与 AI 路径共用同一套排期，避免两条路径算出不同的周次
-  const schedule = scheduleWithGoal(tasks, req);
+  const schedule = scheduleWithGoal(allTasks, req);
   const overCount = schedule.backlog.length;
   const targetText = targets.map((t) => t.dimension).join("、");
   const goalText = req.weeklyGoal?.trim();
-  // 「已预留练习」是程序算出来的事实，不能交给模型写摘要
+  // 「已预留练习」「技能怎么安排」都是程序算出来的事实，不能交给模型写摘要
   const goalLead = goalText
     ? `已为你的自选目标预留 ${goalPracticeMinutes(req.weeklyHours)} 分钟练习。`
+    : "";
+  const skillLead = skillTasks.length
+    ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
     : "";
 
   return {
@@ -291,7 +355,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
     confirmed: false,
     source: "local-rules",
     summary:
-      goalLead +
+      goalLead + skillLead +
       (overCount > 0
         ? `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。`
         : `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，任务在预算内分配。`),

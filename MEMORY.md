@@ -4,7 +4,7 @@
 
 ## Current State
 
-- Current task: **顶栏显示登录账号 + 点名字可自定义显示名**（2026-12-09 用户要求）。代码已改完，本地 `npm test` 23 项 / `tsc --noEmit` / `npm run build` 全通过；本次改动尚未提交/部署。
+- Current task: **技能熟悉度进入学习计划**（2026-12-09 用户要求）。`lib/plan.ts` 新增 `buildSkillTasks`：没点标签(未接触)30分钟练最多、不确定25、一般20、熟悉不安排；名额 4/3/2/0、总上限 6。AI 与本地两条路径都先排技能任务再排诊断课程，一起走 `scheduleWithGoal` 受预算约束。前端把完整技能清单（含未勾选项标 null）传给 `/api/plan`。`npm test` 28 项 / `tsc` 通过；本地 build 被安全护栏拦下（清 .next 缓存被判批量删除，用户取消），由云端部署时的 build 兜底验证。
 - 权威数据源 = 云端 `user_progress` 表（RLS 按 `owner_id` 隔离，只授权 `authenticated`）；未登录游客可浏览不保存，四种未登录读写已用 SDK 实测返回 `42501`。
 - 历史：真实登录 `9434acd`、邮箱/手机号登录 `708c659` 均已推送 main 并上线（部署 `verified=true`，线上 chunk 含邮箱/手机号登录、无 WorkBuddy，sharecode 不变）。
 - 手机号发码通道已用 SDK 实测：`sendOtp({ phone })` 返回 verificationId，平台侧 Phone 开关已开，不需要用户去管理页开通。
@@ -66,7 +66,7 @@
 - [x] 诊断可纠正：三种方式（替换 / 撤回 / 补充），撤回及「只是协助」类说明收回为「待确认」
 - [x] 选课/换课走 DeepSeek，只输出 `course_id`，程序还原真实字段
 - [x] 生成计划前可填「这周想学什么」，程序在预算内预留一次练习（最多 30 分钟）
-- [x] `npm test` 23 项（q5 误判 11、纠正/撤回 6、预算排期 6）；typecheck / build 通过
+- [x] `npm test` 28 项（q5 误判 11、纠正/撤回 6、预算排期 6、技能熟悉度 5）；typecheck 通过
 - [x] 部署上线 + 推送 GitHub（main 干净，截至上一版）
 - [x] **真实登录**：邮箱/手机号验证码二选一、会话恢复、退出、游客不保存、同步状态条（WorkBuddy OAuth 已按用户要求移除）
 - [x] **云端存储**：`user_progress` 表 + RLS owner-only + 未登录写库拒绝（实测 42501）

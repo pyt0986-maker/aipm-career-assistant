@@ -16,6 +16,7 @@ import {
   scheduleWithGoal,
   hydrateTask,
   validateCourseChoice,
+  buildSkillTasks,
   type PlanRequest,
 } from "@/lib/plan";
 
@@ -76,6 +77,9 @@ export async function POST(req: NextRequest) {
       (r) =>
         `- ${r.questionId} ${r.dimension}：${r.status}。差距：${r.gap}。下一步练习：${r.nextExercise}`
     ),
+    ...(body.skills?.length
+      ? ["", "【用户技能熟悉度】", "- 没点标签（还没接触）：最多安排上手练习", "- 标了「不确定」或「一般」：安排一次练习", "- 标了「熟悉」：不重复安排", ...body.skills.map((s) => `- ${s.name}：${s.familiarity ?? "没点标签"}`), "注意：技能练习任务由程序单独生成，不要在 choices 里为技能输出课程。"]
+      : []),
     ...(corrections?.length ? ["", "【用户对自己情况的补充】", ...corrections.map((c) => `- ${c}`)] : []),
     "",
     "【已核实课程库（唯一可信来源）】",
@@ -97,32 +101,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ plan: fallback, degraded: "ai-empty-choices" });
   }
 
+  // 技能练习任务由程序按熟悉度生成
+  const { tasks: skillTasks, omitted: omittedSkills } = buildSkillTasks(body.skills);
   const used = new Set<string>();
-  const { tasks, backlog } = scheduleWithGoal(
-    output.choices
-      .filter((c) => c && c.questionId && !used.has(c.questionId))
-      .map((c, i) => {
-        used.add(c.questionId);
-        const source = results.find((r) => r.questionId === c.questionId);
-        const validated = validateCourseChoice(
-          String(c.courseId || "practice"),
-          c.questionId
-        );
-        return hydrateTask({
-          id: `task_${c.questionId}_${i}`,
-          questionId: c.questionId,
-          dimension: source?.dimension ?? c.questionId,
-          week: 1,
-          courseId: validated.courseId,
-          reason: validated.valid
-            ? String(c.reason || "AI 根据这项差距推荐。").slice(0, 160)
-            : `AI 推荐了不在已核实库中的课程，已自动改为自主练习。${rubricHint(source?.nextExercise)}`,
-          exercise: source?.nextExercise ?? "",
-          source: "ai",
-        });
-      }),
-    body
-  );
+  const courseTasks = output.choices
+    .filter((c) => c && c.questionId && !used.has(c.questionId))
+    .map((c, i) => {
+      used.add(c.questionId);
+      const source = results.find((r) => r.questionId === c.questionId);
+      const validated = validateCourseChoice(
+        String(c.courseId || "practice"),
+        c.questionId
+      );
+      return hydrateTask({
+        id: `task_${c.questionId}_${i}`,
+        questionId: c.questionId,
+        dimension: source?.dimension ?? c.questionId,
+        week: 1,
+        courseId: validated.courseId,
+        reason: validated.valid
+          ? String(c.reason || "AI 根据这项差距推荐。").slice(0, 160)
+          : `AI 推荐了不在已核实库中的课程，已自动改为自主练习。${rubricHint(source?.nextExercise)}`,
+        exercise: source?.nextExercise ?? "",
+        source: "ai",
+      });
+    });
+  // 技能任务排在课程任务之前，一起按预算排期——技能任务同样受每周时长约束
+  const { tasks, backlog } = scheduleWithGoal([...skillTasks, ...courseTasks], body);
 
   // 摘要可以交给 AI 写，但「是否超出时长预算」是程序算出来的事实，
   // 不能由模型声称——它看不到实际排期结果。
@@ -133,6 +138,9 @@ export async function POST(req: NextRequest) {
   // 「已预留练习」是程序算出来的事实，和本地路径一样由程序追加，不让模型替我们声称
   const goalLead = body.weeklyGoal?.trim()
     ? `已为你的自选目标预留 ${goalPracticeMinutes(weeklyHours)} 分钟练习。`
+    : "";
+  const skillLead = skillTasks.length
+    ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
     : "";
 
   return NextResponse.json({
@@ -148,7 +156,7 @@ export async function POST(req: NextRequest) {
       confirmed: false,
       source: "ai",
       summary:
-        (goalLead +
+        (goalLead + skillLead +
           (overCount > 0
             ? `${aiSummary}（另外：有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。）`
             : aiSummary)).slice(0, 300),

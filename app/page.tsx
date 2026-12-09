@@ -502,6 +502,19 @@ export default function Home() {
             gap: r.gap,
             nextExercise: r.nextExercise,
           })),
+          // 完整技能清单：勾了带熟悉度，没勾的标 null（视作还没接触，安排最多练习）
+          skills: [
+            ...SKILL_GROUPS.flatMap((g) => g.items.map((item) => ({
+              name: item.name,
+              picked: intake.skills.find((s) => s.name === item.name),
+            }))),
+            ...intake.skills
+              .filter((s) => !SKILL_GROUPS.some((g) => g.items.some((i) => i.name === s.name)))
+              .map((s) => ({ name: s.name, picked: s })),
+          ].map((s) => ({
+            name: s.name,
+            familiarity: s.picked?.familiarity ?? null,
+          })),
           corrections,
         }),
       });
