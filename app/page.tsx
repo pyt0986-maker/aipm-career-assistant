@@ -176,16 +176,27 @@ export default function Home() {
     else setStage("intake");
   }
 
-  // 启动：恢复云端会话；刷新页面、换设备登录同一账号都会走这里
+  // 启动：恢复云端会话；刷新页面、换设备登录同一账号都会走这里。
+  // 云端偶发慢或请求挂起时，不能把人卡在 loading：8 秒后按游客态继续，
+  // 登录入口照常出现；请求若晚到且确实有会话，进度仍会自动恢复。
   useEffect(() => {
     let alive = true;
+    const finish = () => { if (alive) setBooting(false); };
+    const fallback = setTimeout(finish, 8000);
     (async () => {
-      const { user: restored, progress } = await bootstrap();
-      if (!alive) return;
-      if (restored) applyProgress(restored, progress);
-      setBooting(false);
+      try {
+        const { user: restored, progress } = await bootstrap();
+        if (!alive) return;
+        if (restored) applyProgress(restored, progress);
+      } catch (e) {
+        // 恢复失败不该阻断登录：按游客态继续，用户仍可重新登录。
+        console.warn("恢复登录状态失败，按游客态继续", e);
+      } finally {
+        clearTimeout(fallback);
+        finish();
+      }
     })();
-    return () => { alive = false; };
+    return () => { alive = false; clearTimeout(fallback); };
   }, []);
 
   // 自动保存：任何输入（含语音听写）停下 300ms 后写入；未登录时只更新页面镜像
