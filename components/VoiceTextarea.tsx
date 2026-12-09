@@ -27,6 +27,10 @@ interface SpeechRecognitionLike {
 
 type RecognitionCtor = new () => SpeechRecognitionLike;
 
+// 会话级记住「本机网络用不了浏览器语音」，切题重建组件后不会反复冒出按钮再报错。
+// 用户可在提示条上点「重试语音」主动恢复（换网络/浏览器后有用）。
+let speechUnavailableThisSession = false;
+
 function getRecognitionCtor(): RecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as Window & {
@@ -47,6 +51,12 @@ export default function VoiceTextarea({ value, onChange, placeholder, rows = 3 }
   const [supported, setSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState("");
+  // 网络 / 服务被拦 = 当前环境用不了浏览器语音，自动降级为打字，不再反复报错
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    if (speechUnavailableThisSession) setUnavailable(true);
+  }, []);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const baseRef = useRef("");
   const finalRef = useRef("");
@@ -92,10 +102,14 @@ export default function VoiceTextarea({ value, onChange, placeholder, rows = 3 }
         setError("麦克风权限被拒绝（not-allowed）：点地址栏左侧的锁/摄像头图标 → 麦克风 → 允许，再刷新页面");
         manualStopRef.current = true;
       } else if (code === "service-not-allowed") {
-        setError("语音服务被浏览器拦截（service-not-allowed）：允许麦克风后仍不行的话告诉我，我换国内识别方案");
+        speechUnavailableThisSession = true;
+        setUnavailable(true);
+        setError("语音服务被浏览器拦截，请直接打字");
         manualStopRef.current = true;
       } else if (code === "network") {
-        setError("连不上语音识别服务（network）——国内网络的常见问题，告诉我，我换国内方案");
+        speechUnavailableThisSession = true;
+        setUnavailable(true);
+        setError("连不上语音识别服务，请直接打字");
         manualStopRef.current = true;
       } else if (code !== "no-speech" && code !== "aborted") {
         setError(`语音识别出错（${code}），可以直接打字`);
@@ -140,7 +154,7 @@ export default function VoiceTextarea({ value, onChange, placeholder, rows = 3 }
         rows={rows}
         spellCheck={false}
       />
-      {supported && (
+      {supported && !unavailable && (
         <div className="voice-bar">
           <button
             type="button"
@@ -157,6 +171,24 @@ export default function VoiceTextarea({ value, onChange, placeholder, rows = 3 }
             <span className="voice-tip">正在听，说完点「停止录音」；文字可改可删</span>
           )}
           {error && <span className="voice-error">{error}</span>}
+        </div>
+      )}
+      {unavailable && (
+        <div className="voice-bar">
+          <span className="voice-tip">
+            当前网络用不了语音识别，直接打字即可。{" "}
+            <button
+              type="button"
+              className="voice-retry"
+              onClick={() => {
+                speechUnavailableThisSession = false;
+                setUnavailable(false);
+                setError("");
+              }}
+            >
+              重试语音
+            </button>
+          </span>
         </div>
       )}
     </div>
