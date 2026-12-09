@@ -217,6 +217,11 @@ export function hydrateTask(
   };
 }
 
+/** 自选目标练习时长：最多 30 分钟，但不能超过用户给的一周预算，否则会被排进候补清单。 */
+export function goalPracticeMinutes(weeklyHours: number): number {
+  return Math.min(30, Math.max(1, Math.round(weeklyHours * 60)));
+}
+
 /** 把用户主动选择的目标安排在第一周，并从同一份时间预算中扣除。 */
 export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const goal = req.weeklyGoal?.trim();
@@ -225,11 +230,14 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const exercise = /产品需求文档|需求文档|\bprd\b/i.test(goal)
     ? "从自己的项目中选一条用户反馈，写出谁遇到了什么问题、你想做的改动，以及怎样判断问题已解决。"
     : "围绕这个目标，挑一个自己项目里用得上的小例子，尝试完成第一步，并记录产出和仍不清楚的问题。";
-  const practice = hydrateTask({
-    id: "weekly-goal", questionId: "weekly-goal", dimension: "本周自选目标",
-    week: 1, courseId: "practice", source: "local-rules",
-    reason: goal, exercise,
-  });
+  const practice = {
+    ...hydrateTask({
+      id: "weekly-goal", questionId: "weekly-goal", dimension: "本周自选目标",
+      week: 1, courseId: "practice", source: "local-rules" as PlanSource,
+      reason: goal, exercise,
+    }),
+    minutes: goalPracticeMinutes(req.weeklyHours),
+  };
   return scheduleTasks([practice, ...tasks], req.weeklyHours, req.weeks);
 }
 
@@ -266,21 +274,27 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   const schedule = scheduleWithGoal(tasks, req);
   const overCount = schedule.backlog.length;
   const targetText = targets.map((t) => t.dimension).join("、");
+  const goalText = req.weeklyGoal?.trim();
+  // 「已预留练习」是程序算出来的事实，不能交给模型写摘要
+  const goalLead = goalText
+    ? `已为你的自选目标预留 ${goalPracticeMinutes(req.weeklyHours)} 分钟练习。`
+    : "";
 
   return {
     id: `plan_${Date.now()}`,
     createdAt: new Date().toISOString(),
     weeklyHours: req.weeklyHours,
     weeks: req.weeks,
-    weeklyGoal: req.weeklyGoal?.trim() || undefined,
+    weeklyGoal: goalText || undefined,
     ...schedule,
     feedbacks: [],
     confirmed: false,
     source: "local-rules",
     summary:
-      overCount > 0
+      goalLead +
+      (overCount > 0
         ? `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。`
-        : `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，任务在预算内分配。`,
+        : `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，任务在预算内分配。`),
   };
 }
 

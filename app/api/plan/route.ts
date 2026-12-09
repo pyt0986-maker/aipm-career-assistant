@@ -12,6 +12,7 @@ import { callDeepSeekJSON, hasApiKey } from "@/lib/deepseek";
 import {
   buildLocalPlan,
   courseSummaryForPrompt,
+  goalPracticeMinutes,
   scheduleWithGoal,
   hydrateTask,
   validateCourseChoice,
@@ -53,7 +54,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "本周学习目标最多 500 字" }, { status: 400 });
   }
   const { weeklyHours, weeks, results, corrections } = body;
-  if (!Array.isArray(results) || !weeklyHours || weeklyHours <= 0) {
+  // weeks 也必须校验：缺失或为 0 时排期循环一次都不跑，会返回一份零任务的空计划。
+  if (!Array.isArray(results) || !Number.isFinite(weeklyHours) || weeklyHours <= 0 ||
+      !Number.isFinite(weeks) || weeks <= 0) {
     return NextResponse.json({ error: "INVALID_REQUEST" }, { status: 400 });
   }
 
@@ -67,7 +70,7 @@ export async function POST(req: NextRequest) {
   const userPrompt = [
     `每周可用时长：${weeklyHours} 小时；计划周期：${weeks} 周。`,
     "",
-    ...(body.weeklyGoal?.trim() ? ["用户提交的本周学习意愿：" + JSON.stringify(body.weeklyGoal.trim()), "程序会为此目标单独预留 30 分钟练习。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
+    ...(body.weeklyGoal?.trim() ? ["用户提交的本周学习意愿：" + JSON.stringify(body.weeklyGoal.trim()), "程序会在本周预算内为这个目标安排一次练习（最多 30 分钟）。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
     "【能力诊断结果】",
     ...results.map(
       (r) =>
@@ -127,6 +130,10 @@ export async function POST(req: NextRequest) {
     output.summary || `按诊断结果，优先补 ${tasks.map((t) => t.dimension).join("、")}。`
   ).slice(0, 200);
   const overCount = backlog.length;
+  // 「已预留练习」是程序算出来的事实，和本地路径一样由程序追加，不让模型替我们声称
+  const goalLead = body.weeklyGoal?.trim()
+    ? `已为你的自选目标预留 ${goalPracticeMinutes(weeklyHours)} 分钟练习。`
+    : "";
 
   return NextResponse.json({
     plan: {
@@ -141,9 +148,10 @@ export async function POST(req: NextRequest) {
       confirmed: false,
       source: "ai",
       summary:
-        overCount > 0
-          ? `${aiSummary}（另外：有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。）`.slice(0, 260)
-          : aiSummary,
+        (goalLead +
+          (overCount > 0
+            ? `${aiSummary}（另外：有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。）`
+            : aiSummary)).slice(0, 300),
     },
     degraded: null,
   });

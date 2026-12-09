@@ -93,4 +93,14 @@ test("自选目标占用第一周预算，不改变诊断，留空时按原计�
   assert.match(withGoal.tasks[0].exercise, /用户反馈/);
   assert.ok(withGoal.tasks.reduce((sum, t) => sum + t.minutes, 0) <= 60);
   assert.equal(results[0].status, "已表现");
+  assert.match(withGoal.summary, /自选目标/, "摘要要由程序说明已预留练习，不能让模型声称");
+});
+
+test("预算不足 30 分钟时，自选目标练习缩短到预算内而不是被丢进候补", () => {
+  const results = [{ questionId: "q3", dimension: "写清方案", status: "已表现", gap: "", nextExercise: "练习" }];
+  const p = plan.buildLocalPlan({ weeklyHours: 0.25, weeks: 1, weeklyGoal: "写 PRD", results });
+
+  assert.ok(p.tasks.some((t) => t.id === "weekly-goal"), "自选目标不能消失");
+  assert.ok(p.tasks.reduce((sum, t) => sum + t.minutes, 0) <= 15, "不能超过 15 分钟预算");
+  assert.match(p.summary, /预留 15 分钟/, "摘要里的分钟数要与实际排期一致");
 });

@@ -50,3 +50,37 @@ test("撤回证据后不沿用原来的能力结论", () => {
   assert.deepEqual(r.signals, []);
   assert.equal(r.correctionNote, "那是同事的工作");
 });
+
+test("评审举例：用户澄清「只是协助」后要收回原先的高估", () => {
+  const original = "先问用户当时为什么卡住，因为可能是操作顺序问题，我按影响和成本排序后先处理了反馈最多的那一项";
+  const note = "课程是同事设计的，我只整理了反馈";
+  const before = assessAnswer(q1, original, undefined, false);
+  assert.equal(before.status, "已表现");
+
+  // 显式选择「保留原证据，补充细节」时尊重用户选择，不自动撤回
+  const appended = reassessWithCorrection(q1, original, undefined, note, before.status, "append");
+  assert.equal(appended.status, "已表现");
+
+  // 界面默认的「替换」遇到撤回说明，自动按撤回处理 → 收回高估
+  const replaced = reassessWithCorrection(q1, original, undefined, note, before.status, "replace");
+  assert.equal(replaced.status, "待确认");
+  assert.equal(replaced.evidence, "");
+  assert.equal(replaced.previousStatus, "已表现");
+  assert.equal(replaced.correctionNote, note);
+
+  const withdrawn = reassessWithCorrection(q1, original, undefined, note, before.status, "withdraw");
+  assert.equal(withdrawn.status, "待确认");
+});
+
+test("撤回识别不会误伤「自己也动手做了」的纠正", () => {
+  const r = reassessWithCorrection(
+    q1,
+    "我负责课程上线",
+    undefined,
+    "我只是参与了讨论，但自己设计了问卷并验证了结果",
+    "本次尚未表现",
+    "replace"
+  );
+  assert.notEqual(r.evidence, "");
+  assert.notEqual(r.status, "待确认");
+});

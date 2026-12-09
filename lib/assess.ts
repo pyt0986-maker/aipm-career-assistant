@@ -277,6 +277,25 @@ export function assessAnswer(
   };
 }
 
+/**
+ * 纠正文本是不是在「撤回原证据」：明确说事情不是自己做的、自己只是协助。
+ * 这类说明不是在补充新证据，而是收回原先的高估；若仍按普通作答评分，
+ * 「同事」「反馈」等词还会把判断顶在部分表现，用户会看到「纠正了却没收回」。
+ */
+const WITHDRAWAL_PATTERNS = [
+  /(?:不是|并非|没有|没)(?:我|自己)?(?:亲手|独立|亲自|主导)?(?:做|设计|负责|写|完成|主导|经手)的?/,
+  /(?:只|仅仅|就)(?:是)?(?:在)?(?:整理|收集|汇总|协助|帮忙|旁听|记录|转发|参与)(?:了|过|一下)?/,
+  /(?:同事|别人|他人|团队|领导|导师|别的组)(?:设计|做|负责|写|主导|完成|经手)的?/,
+  /(?:其实|实际上)(?:是|由)(?:同事|别人|他人|团队|领导|导师)/,
+];
+/** 出现「我亲手做了什么」时不算撤回，避免把补充说明误判成撤回 */
+const OWN_WORK = /(?:我|自己)(?:亲手|独立|亲自|主导|主责)?(?:设计|负责|主导|完成|写|做|搭建|验证|落地)|亲手完成|独立完成|独立设计/;
+
+export function looksLikeWithdrawal(text: string): boolean {
+  const t = (text || "").trim();
+  return !OWN_WORK.test(t) && WITHDRAWAL_PATTERNS.some((p) => p.test(t));
+}
+
 /** 撤回后等待新证据；替换时仅使用新作答。 */
 export function reassessWithCorrection(
   question: Question,
@@ -287,7 +306,10 @@ export function reassessWithCorrection(
   mode: "append" | "replace" | "withdraw" = "append"
 ): AssessmentResult {
   const evidence = mode === "append" ? [originalAnswer, note].filter(Boolean).join("\n") : note;
-  const result = mode === "withdraw"
+  // 「替换」是界面的默认选项。用户写的是撤回说明（不是自己做的、只是协助）时，
+  // 即便没手动切到「撤回原证据」，也应当作撤回来处理，不能留下高估。
+  const withdrawal = mode === "withdraw" || (mode === "replace" && looksLikeWithdrawal(note));
+  const result = withdrawal
     ? assessAnswer(question, "")
     : assessAnswer(question, evidence, mode === "append" ? choice : undefined);
   return {
