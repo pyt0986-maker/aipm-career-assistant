@@ -6,6 +6,7 @@ import {
   bootstrap,
   subscribeSync,
   getSyncInfo,
+  getProgress,
   sendLoginCode,
   verifyLoginCode,
   logout,
@@ -26,7 +27,7 @@ import {
 import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection, type AssessmentResult } from "@/lib/assess";
 import { scheduleTasks } from "@/lib/plan";
-import type { LearningPlan, PlanTask, SwapAction } from "@/lib/plan";
+import type { LearningPlan, PlanTask, PlanVersions, SwapAction } from "@/lib/plan";
 
 /**
  * 技能清单来源：调研报告里的岗位样本（大禹节水 AI 应用产品经理 /
@@ -164,13 +165,13 @@ export default function Home() {
   function applyProgress(profile: UserProfile, progress: {
     intake: IntakeState;
     assessment: AssessmentState;
-    plan: LearningPlan | null;
+    plan: PlanVersions;
   }) {
     setUser(profile);
     setIntake(progress.intake);
     const saved = progress.assessment;
     setAssessment(saved);
-    const savedPlan = progress.plan;
+    const savedPlan = progress.plan.confirmedPlan ?? progress.plan.draft;
     setPlan(savedPlan && !savedPlan.backlog ? { ...savedPlan, ...scheduleTasks(savedPlan.tasks, savedPlan.weeklyHours, savedPlan.weeks) } : savedPlan);
     if (savedPlan) {
       setWeeklyGoal(savedPlan.weeklyGoal ?? "");
@@ -616,20 +617,8 @@ export default function Home() {
             gap: r.gap,
             nextExercise: r.nextExercise,
           })),
-          // 完整技能清单：勾了带熟悉度，没勾的标 null（视作还没接触，安排最多练习）
-          skills: [
-            ...SKILL_GROUPS.flatMap((g) => g.items.map((item) => ({
-              name: item.name,
-              picked: intake.skills.find((s) => s.name === item.name),
-            }))),
-            ...intake.skills
-              .filter((s) => !SKILL_GROUPS.some((g) => g.items.some((i) => i.name === s.name)))
-              .map((s) => ({ name: s.name, picked: s })),
-          ].map((s) => ({
-            name: s.name,
-            familiarity: s.picked?.familiarity ?? null,
-            // 用户举的例子也带上，让计划能引用真实场景，不只是按标签排时长
-            example: s.picked?.example?.trim() || undefined,
+          skills: intake.skills.map(s => ({
+            name: s.name, familiarity: s.familiarity, example: s.example?.trim() || undefined,
           })),
           corrections,
           // 用户自定义技能实时找到的课程：只传 BV 号，服务端会重新核实真实字段
@@ -1007,7 +996,7 @@ export default function Home() {
                     <button className="skill-row-remove" onClick={() => toggleSkill(s.name)} aria-label="移除">×</button>
                   </div>
                   <div className="fam-group">
-                    {(["熟悉", "一般", "不确定"] as Familiarity[]).map((f) => (
+                    {(["熟悉", "一般", "不确定", "没接触过"] as Familiarity[]).map((f) => (
                       <button
                         key={f}
                         type="button"
@@ -1155,7 +1144,7 @@ export default function Home() {
           })()}
 
           <div className="notice">
-            首版说明：当前判断由本地规则按 rubric 逐档匹配生成，不是 AI 模型判断。
+            提交后，系统会把需要评估的作答文字交给 DeepSeek 判断。跳过的题直接标为待确认；模型不可用时使用本地规则。
             每题都写明「为什么这样判断」，你可以点开核对、也可以直接纠正。
             切换题目会自动停止录音，下一题需要重新点语音按钮。
           </div>
@@ -1186,7 +1175,7 @@ export default function Home() {
             <div className="result-card" key={r.questionId}>
               <div className="result-head">
                 <div>
-                  <span className="result-index">能力 {i + 1}</span>
+                  <span className="result-index">能力 {i + 1} · {r.assessedBy === "ai-model" ? "DeepSeek 评估" : "本地规则"}</span>
                   <span className="result-dim">{r.dimension}</span>
                 </div>
                 <span className={`status-badge status-${r.status}`}>{r.status}</span>
@@ -1249,7 +1238,7 @@ export default function Home() {
                   <div className="why-line">
                     <strong>判断方式：</strong>
                     {r.assessedBy === "local-rules"
-                      ? "本地规则兜底（AI 不可用，结论仅供参考）"
+                      ? "本地规则"
                       : "AI 模型逐题判断（引用你的原话，不套模板）"}
                   </div>
                   <button
@@ -1357,6 +1346,19 @@ export default function Home() {
           <h1 className="hero-title">你的分阶段学习计划</h1>
           <p className="hero-desc">{plan.summary}</p>
 
+          <p>{plan.confirmed ? "当前查看：已确认计划" : "当前查看：计划草稿"}</p>
+          {(plan.confirmed ? getProgress().plan.draft : getProgress().plan.confirmedPlan) && (
+            <button className="link-btn" disabled={planLoading || !!swappingTask} onClick={() => {
+              const versions = getProgress().plan;
+              const other = plan.confirmed ? versions.draft : versions.confirmedPlan;
+              if (!other) return;
+              setPlan(other);
+              setWeeklyGoal(other.weeklyGoal ?? "");
+              setWeeklyHours(String(other.weeklyHours));
+              setWeeks(String(other.weeks));
+              setPlanNotice("");
+            }}>{plan.confirmed ? "继续编辑草稿" : "查看已确认计划"}</button>
+          )}
           <div className="plan-meta">
             <div className="plan-meta-item">
               <span className="plan-meta-num">{plan.weeklyHours}</span>
@@ -1503,7 +1505,7 @@ export default function Home() {
             {planLoading ? "正在调整…" : "按当前目标重新生成草稿"}
           </button>
           <button className="btn btn-primary btn-block" onClick={handleConfirmPlan}
-            disabled={planLoading || !!swappingTask || weeklyGoal.trim() !== (plan.weeklyGoal ?? "")}>
+            disabled={plan.confirmed || planLoading || !!swappingTask || weeklyGoal.trim() !== (plan.weeklyGoal ?? "")}>
             {plan.confirmed ? "计划已确认 ✓" : "确认这份计划"}
           </button>
           <div className="save-status">

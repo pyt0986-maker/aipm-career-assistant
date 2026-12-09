@@ -275,11 +275,19 @@ export function mergeAIAssessment(
   ai: AIJudgement,
   question: Question
 ): AssessmentResult {
-  const status = VALID_STATUSES.includes(ai.status) ? ai.status : local.status;
+  if (!VALID_STATUSES.includes(ai.status)) return { ...local, evidenceQuotes: [] };
+  const status = ai.status;
   const quotes = (Array.isArray(ai.evidenceQuotes) ? ai.evidenceQuotes : [])
-    .map((q) => String(q ?? "").trim())
-    .filter(Boolean)
-    .slice(0, 4);
+    .filter((q): q is string => typeof q === "string")
+    .map(q => q.trim()).filter(Boolean).slice(0, 4);
+  if (!quotes.length || !quotes.every(q => local.evidence.includes(q))) {
+    return {
+      ...local, status: "待确认", rubricMatched: question.rubric["待确认"],
+      gap: "模型给出的判断未能与作答原文核对，证据待确认。",
+      nextExercise: "补充一句你实际做过的步骤，再核对判断。",
+      signals: [], evidenceQuotes: [], assessedBy: "local-rules",
+    };
+  }
   return {
     ...local,
     status,

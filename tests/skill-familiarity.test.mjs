@@ -23,10 +23,10 @@ const plan = load("lib/plan.ts", { "./courses": courses, "./assess": {} });
 
 const S = (name, familiarity) => ({ name, familiarity });
 
-test("没点标签（未接触）的技能安排最多，熟悉的技能不安排", () => {
+test("明确选择未接触的技能安排最多，熟悉的技能不安排", () => {
   const skills = [
-    S("Excel", null),
-    S("Figma", null),
+    S("Excel", "没接触过"),
+    S("Figma", "没接触过"),
     S("SQL", "熟悉"),
     S("AI 工具应用", "熟悉"),
   ];
@@ -47,8 +47,8 @@ test("没点标签（未接触）的技能安排最多，熟悉的技能不安�
 
 test("熟悉度分层：未接触 > 不确定 > 一般 > 熟悉（时长递减）", () => {
   const skills = [
-    S("未接触A", null),
-    S("未接触B", null),
+    S("未接触A", "没接触过"),
+    S("未接触B", "没接触过"),
     S("不确定A", "不确定"),
     S("一般A", "一般"),
     S("熟悉A", "熟悉"),
@@ -62,7 +62,7 @@ test("熟悉度分层：未接触 > 不确定 > 一般 > 熟悉（时长递减�
 });
 
 test("技能任务数量有上限，不会把几十项技能全塞进计划", () => {
-  const skills = Array.from({ length: 30 }, (_, i) => S(`技能${i}`, null));
+  const skills = Array.from({ length: 30 }, (_, i) => S(`技能${i}`, "没接触过"));
   const { tasks, omitted } = plan.buildSkillTasks(skills);
   assert.ok(tasks.length <= 6, `技能任务最多 6 项，实际 ${tasks.length}`);
   assert.equal(tasks.length + omitted, 30, "没排入的都计入 omitted，摘要会如实说明");
@@ -76,7 +76,7 @@ test("本地计划把技能练习和诊断课程一起排期，且技能任务�
       { questionId: "q1", dimension: "理解需求", status: "部分表现", gap: "x", nextExercise: "y" },
       { questionId: "q2", dimension: "判断优先级", status: "已表现", gap: "x", nextExercise: "y" },
     ],
-    skills: [S("Excel", null), S("Figma", "熟悉")],
+    skills: [S("Excel", "没接触过"), S("Figma", "熟悉")],
   };
   const p = plan.buildLocalPlan(req);
   assert.ok(p.tasks.length >= 2, "既有诊断任务也有技能任务");
@@ -143,7 +143,11 @@ test("实时核实后注册的课程能被自定义技能任务绑定", () => {
   }]);
   assert.ok(courses.isKnownCourse("live_BV1TEST00001"), "注册后 ID 可查");
   assert.equal(courses.coursesForSkill("自研数据平台").length, 1);
-  const { tasks } = plan.buildSkillTasks([{ name: "自研数据平台", familiarity: null }]);
+  const { tasks } = plan.buildSkillTasks([{ name: "自研数据平台", familiarity: "没接触过" }]);
   assert.equal(tasks[0].courseId, "live_BV1TEST00001", "自定义技能绑到实时核实过的课程");
   assert.equal(tasks[0].title, "测试课程", "标题由课程库还原，不信任前端");
+});
+
+test("没有勾选的技能不占练习预算", () => {
+  assert.deepEqual(plan.buildSkillTasks([S("Python", null)]), { tasks: [], omitted: 0 });
 });

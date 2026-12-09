@@ -1,3 +1,4 @@
+import { readPlanVersions, recordPlan, type PlanVersions } from "./plan";
 /**
  * 数据层：真实登录 + 云端持久化。
  *
@@ -14,7 +15,7 @@
 import { getCloud } from "./cloud";
 import type { LearningPlan } from "./plan";
 
-export type Familiarity = "熟悉" | "一般" | "不确定";
+export type Familiarity = "熟悉" | "一般" | "不确定" | "没接触过";
 
 export interface SkillItem {
   id: string;
@@ -64,7 +65,7 @@ export interface AssessmentState {
 export interface Progress {
   intake: IntakeState;
   assessment: AssessmentState;
-  plan: LearningPlan | null;
+  plan: PlanVersions;
 }
 
 export type SyncStatus = "idle" | "guest" | "saving" | "saved" | "error";
@@ -78,7 +79,7 @@ const EMPTY_ASSESSMENT: AssessmentState = { answers: [], results: [], confirmed:
 const EMPTY_PROGRESS: Progress = {
   intake: EMPTY_INTAKE,
   assessment: EMPTY_ASSESSMENT,
-  plan: null,
+  plan: readPlanVersions(null),
 };
 
 /** 当前页面镜像。云端是权威数据源，这里只用于即时渲染。 */
@@ -220,7 +221,7 @@ export async function bootstrap(
     cache = {
       intake: (data.intake as IntakeState) ?? EMPTY_INTAKE,
       assessment: (data.assessment as AssessmentState) ?? EMPTY_ASSESSMENT,
-      plan: (data.plan as LearningPlan | null) ?? null,
+      plan: readPlanVersions(data.plan),
     };
   } else {
     rowId = null;
@@ -287,6 +288,7 @@ export async function flushNow(): Promise<{ ok: boolean; message?: string }> {
     }
   })();
   await pendingFlush;
+  if (currentUser && snapshot !== cache && syncInfo.status === "saved") return flushNow();
   return { ok: syncInfo.status === "saved", message: syncInfo.message };
 }
 
@@ -479,7 +481,7 @@ export function saveAssessment(state: AssessmentState): AssessmentState {
 }
 
 export function savePlan(plan: LearningPlan): LearningPlan {
-  cache = { ...cache, plan };
+  cache = { ...cache, plan: recordPlan(cache.plan, plan) };
   scheduleFlush();
   return plan;
 }
@@ -490,6 +492,6 @@ export function clearIntake(): void {
 }
 
 export function clearPlan(): void {
-  cache = { ...cache, plan: null };
+  cache = { ...cache, plan: readPlanVersions(null) };
   scheduleFlush();
 }
