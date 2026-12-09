@@ -9,15 +9,17 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { callDeepSeekJSON, hasApiKey } from "@/lib/deepseek";
-import { coursesForDimension } from "@/lib/courses";
+import { registerCourses } from "@/lib/courses";
 import {
   hydrateTask,
   localSwap,
-  validateCourseChoice,
+  swapCandidates,
   type PlanTask,
   type SwapAction,
   type SwapRequest,
 } from "@/lib/plan";
+
+import { verifiedChapters, searchVerifiedCourses } from "@/lib/bilibili";
 
 export const runtime = "nodejs";
 
@@ -52,9 +54,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "INVALID_REQUEST" }, { status: 400 });
   }
 
-  const candidates = coursesForDimension(task.questionId).filter(
-    (c) => c.id !== task.courseId && !(history || []).includes(c.id)
-  );
+  const skill = task.dimension.replace(/^技能·/, "");
+  let candidates = swapCandidates(task, history || []);
+  if (!candidates.length && task.dimension.startsWith("技能·")) {
+    registerCourses(await searchVerifiedCourses(skill, [], 4));
+    candidates = swapCandidates(task, history || []);
+  }
+  if (!candidates.length) return NextResponse.json({action:"keep", reason:"暂时没有核实到同主题的其他课程，已保留原课。"});
   const fallback = localSwap(task, feedback, history || []);
 
   if (!hasApiKey()) {
@@ -65,7 +71,7 @@ export async function POST(req: NextRequest) {
     ? candidates
         .map(
           (c) =>
-            `- ID=${c.id} | 标题=${c.title} | 难度=${c.level} | 节奏=${c.pace} | 依据=${c.matchBasis}`
+            `- ID=${c.id} | 标题=${c.title} | 难度=${c.level} | 节奏=${c.pace} | 分集数=${c.episodeCount} | 已核实起始章节=${c.verifiedChapter} | 依据=${c.matchBasis}`
         )
         .join("\n")
     : "- （该能力没有其他已核实候选课，只能选 practice）";
@@ -76,6 +82,7 @@ export async function POST(req: NextRequest) {
     `用户反馈原话：「${feedback}」`,
     `用户此前已换过的课程 ID：${(history || []).join(",") || "无"}`,
     "",
+    `已学到或卡住的位置：${body.checkpoint || "未填写"}。未核实的单集时长、风格与章节匹配程度请写未知。`,
     "【该能力的候选课程（唯一可信来源）】",
     candidateText,
     "",
@@ -107,7 +114,9 @@ export async function POST(req: NextRequest) {
   }
 
   const chosenId = action === "practice" ? "practice" : String(output.courseId || "practice");
-  const validated = validateCourseChoice(chosenId, task.questionId, candidates.map((c) => c.id));
+  const valid = candidates.some(c => c.id === chosenId);
+  if (!valid) return NextResponse.json({action:"keep",reason:"没有核实到符合这些条件的新课，已保留原课。"});
+  const validated = {valid, courseId:chosenId};
 
   return respondWithSwap(
     task,
@@ -122,11 +131,12 @@ export async function POST(req: NextRequest) {
   );
 }
 
-function respondWithSwap(
+async function respondWithSwap(
   task: PlanTask,
   decision: { action: SwapAction; courseId: string; reason: string },
   degraded: string | null
 ) {
+  if (decision.action !== "swap") return NextResponse.json({action:"keep", reason:decision.action === "keep" ? decision.reason : "没有符合条件的已核实替代课程。"});
   const updated = hydrateTask(
     {
       id: task.id,
@@ -140,5 +150,6 @@ function respondWithSwap(
     },
     task.feedbackCount + 1
   );
-  return NextResponse.json({ task: updated, action: decision.action, reason: decision.reason, degraded });
+  const chapters = await verifiedChapters(updated.url);
+  return NextResponse.json({ chapters, task: updated, action: decision.action, reason: decision.reason, degraded });
 }

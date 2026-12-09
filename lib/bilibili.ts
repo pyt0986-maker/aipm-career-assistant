@@ -35,7 +35,7 @@ interface ViewData {
   owner?: { name?: string };
   pubdate?: number;
   videos?: number;
-  pages?: { part?: string }[];
+  pages?: { part?: string; duration?: number }[];
   duration?: number;
   desc?: string;
 }
@@ -287,4 +287,13 @@ export async function searchVerifiedCourses(
     }
   }
   return out;
+}
+
+export async function verifiedChapters(url: string) {
+  const bvid = /\/video\/(BV[a-zA-Z0-9]+)/.exec(url)?.[1];
+  if (!bvid) return [];
+  const result = await apiJson<{data?: ViewData}>(`https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`);
+  return (result?.data?.pages ?? []).map((p,i) => ({
+    page:i+1, title:clean(p.part), minutes:p.duration ? Math.ceil(p.duration/60) : null,
+  })).filter(p => p.title);
 }

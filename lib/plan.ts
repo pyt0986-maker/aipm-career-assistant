@@ -1,3 +1,4 @@
+import type { WeeklyReview } from "./review";
 /**
  * 学习计划数据层与本地降级逻辑
  *
@@ -62,6 +63,8 @@ export interface PlanFeedbackRecord {
 }
 
 export interface LearningPlan {
+  confirmedAt?: string;
+  reviews?: WeeklyReview[];
   id: string;
   createdAt: string;
   weeklyHours: number;
@@ -86,7 +89,7 @@ export function readPlanVersions(saved: PlanVersions | LearningPlan | null): Pla
 }
 
 export function recordPlan(previous: PlanVersions, plan: LearningPlan): PlanVersions {
-  return plan.confirmed ? { confirmedPlan: plan, draft: null } : { ...previous, draft: plan };
+  return plan.confirmed ? { confirmedPlan: plan, draft: previous.confirmedPlan?.id === plan.id ? previous.draft : null } : { ...previous, draft: plan };
 }
 
 /** 技能的熟悉程度；null = 用户没有勾选这项技能（待确认） */
@@ -101,6 +104,8 @@ export interface SkillPreference {
 
 /** 计划生成请求（前端 → 服务端） */
 export interface PlanRequest {
+  reviewContext?: { goal:string; preference:string; judgement:string; evidence:string };
+  excludedCourseIds?: string[];
   weeklyHours: number;
   weeks: number;
   weeklyGoal?: string;
@@ -119,6 +124,7 @@ export interface SwapRequest {
   feedback: string;
   /** 用户已提过的反馈，避免反复换同一门 */
   history: string[];
+  checkpoint?: string;
 }
 
 const PRIORITY: Record<string, number> = {
@@ -149,18 +155,22 @@ export function parseFeedback(text: string): SwapPreference {
 }
 
 /** 本地换课：在同维度候选里按反馈挑一门，挑不出就转自主练习 */
+export function swapCandidates(task: PlanTask, history: string[]) {
+  const list = task.dimension.startsWith("技能·") ? coursesForSkill(task.dimension.slice(3)) : coursesForDimension(task.questionId);
+  return list.filter(c => c.id !== task.courseId && !history.includes(c.id));
+}
+
 export function localSwap(
   task: PlanTask,
   feedback: string,
   history: string[]
 ): { action: SwapAction; courseId: string; reason: string } {
   const pref = parseFeedback(feedback);
-  const candidates = coursesForDimension(task.questionId).filter(
-    (c) => c.id !== task.courseId && !history.includes(c.id)
-  );
+  const candidates = swapCandidates(task, history);
 
   let picked: Course | undefined;
-  if (pref.easier) picked = candidates.find((c) => c.level === "入门");
+  if (/分节|分集|分段/.test(feedback)) picked = candidates.find(c => c.episodeCount > 1);
+  else if (pref.easier) picked = candidates.find((c) => c.level === "入门");
   else if (pref.harder) picked = candidates.find((c) => c.level === "进阶");
   else if (pref.fasterPace) picked = candidates.find((c) => c.pace === "紧凑");
   else if (pref.slowerPace) picked = candidates.find((c) => c.pace === "平缓");
@@ -258,7 +268,7 @@ export function hydrateTask(
  * 查不到对口课就退回「自主练习」。
  */
 export function buildSkillTasks(
-  skills: SkillPreference[] = []
+  skills: SkillPreference[] = [], excluded: string[] = []
 ): { tasks: PlanTask[]; omitted: number } {
   const rank = (f: SkillFamiliarity | null) =>
     f === "没接触过" ? 0 : f === "不确定" ? 1 : f === "一般" ? 2 : 3;
@@ -283,7 +293,7 @@ export function buildSkillTasks(
     used[r]++;
 
     // 优先选这门技能里还没被别的任务用掉的课，避免整份计划反复推同一门
-    const candidates = coursesForSkill(name);
+    const candidates = coursesForSkill(name).filter(c => !excluded.includes(c.id));
     const course = candidates.find((c) => !usedCourses.has(c.id)) ?? candidates[0];
     if (course) usedCourses.add(course.id);
     const minutes = MINUTES[r];
@@ -319,6 +329,16 @@ export function goalPracticeMinutes(weeklyHours: number): number {
 /** 把用户主动选择的目标安排在第一周，并从同一份时间预算中扣除。 */
 export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const goal = req.weeklyGoal?.trim();
+  if (req.reviewContext && goal) {
+    const matches = coursesForSkill(goal).filter(c => !req.excludedCourseIds?.includes(c.id));
+    const course = matches[0];
+    if (course) {
+      const followup = hydrateTask({id:"review-goal", questionId:"review-goal", dimension:"技能·"+(course.skills[0] ?? goal),
+        week:1, courseId:course.id, reason:"根据周复盘中确认的目标："+goal, exercise:"完成一个小样例，保存可核对的作品。", source:"local-rules"});
+      followup.minutes = goalPracticeMinutes(req.weeklyHours);
+      return scheduleTasks([followup,...tasks.filter(t => t.courseId !== course.id)],req.weeklyHours,req.weeks);
+    }
+  }
   if (!goal) return scheduleTasks(tasks, req.weeklyHours, req.weeks);
 
   const exercises: [RegExp, string][] = [
@@ -354,7 +374,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   const weeklyMinutes = req.weeklyHours * 60;
 
   const tasks: PlanTask[] = targets.map((r, i) => {
-    const candidates = coursesForDimension(r.questionId);
+    const candidates = coursesForDimension(r.questionId).filter(c => !req.excludedCourseIds?.includes(c.id));
     const course = candidates[i % Math.max(1, candidates.length)];
     return hydrateTask({
       id: `task_${r.questionId}_${i}`,
@@ -371,7 +391,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   });
 
   // 技能练习与诊断课程一起排期：没接触 / 一般 / 不确定的技能优先补，熟悉的暂不重复安排
-  const { tasks: skillTasks, omitted: omittedSkills } = buildSkillTasks(req.skills);
+  const { tasks: skillTasks, omitted: omittedSkills } = buildSkillTasks(req.skills, req.excludedCourseIds);
   const allTasks = [...skillTasks, ...tasks];
   // 与 AI 路径共用同一套排期，避免两条路径算出不同的周次
   const schedule = scheduleWithGoal(allTasks, req);

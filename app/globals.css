@@ -528,3 +528,10 @@ textarea { resize: vertical; min-height: 84px; }
   color: var(--text-muted);
   word-break: break-all;
 }
+
+.review-panel label, fieldset.task-feedback label { display:block; margin:12px 0; }
+.review-panel textarea, .review-panel input, .review-panel select,
+fieldset.task-feedback textarea, fieldset.task-feedback input, fieldset.task-feedback select {
+  display:block; width:100%; max-width:100%; margin-top:5px; font:inherit;
+}
+.review-panel fieldset, fieldset.task-feedback { border:0; padding:0; min-width:0; }

@@ -103,6 +103,7 @@ export async function POST(req: NextRequest) {
     `每周可用时长：${weeklyHours} 小时；计划周期：${weeks} 周。`,
     "",
     ...(body.weeklyGoal?.trim() ? ["用户提交的本周学习意愿：" + JSON.stringify(body.weeklyGoal.trim()), "程序会在本周预算内为这个目标安排一次练习（最多 30 分钟）。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
+    ...(body.reviewContext ? ["上一周由用户确认的复盘。将学习偏好用于选课；只有有作品证据的内容可用于说明能力。",JSON.stringify(body.reviewContext).slice(0,4000)] : []),
     "【能力诊断结果】",
     ...results.map(
       (r) =>
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
   }
 
   // 技能练习任务由程序按熟悉度生成
-  const { tasks: skillTasks, omitted: omittedSkills } = buildSkillTasks(body.skills);
+  const { tasks: skillTasks, omitted: omittedSkills } = buildSkillTasks(body.skills, body.excludedCourseIds);
   const used = new Set<string>();
   const courseTasks = output.choices
     .filter((c) => c && c.questionId && !used.has(c.questionId))
@@ -141,7 +142,7 @@ export async function POST(req: NextRequest) {
       used.add(c.questionId);
       const source = results.find((r) => r.questionId === c.questionId);
       const validated = validateCourseChoice(
-        String(c.courseId || "practice"),
+        body.excludedCourseIds?.includes(c.courseId) ? "practice" : String(c.courseId || "practice"),
         c.questionId
       );
       return hydrateTask({

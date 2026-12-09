@@ -34,12 +34,13 @@ test("两者都没有时保持原路径，不拼出空的 sharecode", () => {
   assert.equal(buildApiUrl("/api/assess"), "/api/assess");
 });
 
-test("四个实际调用点都使用带 sharecode 的地址", async () => {
-  const src = await (await import("node:fs/promises")).readFile(
-    new URL("../app/page.tsx", import.meta.url),
-    "utf8"
-  );
-  for (const p of ["/api/assess", "/api/plan", "/api/courses/search", "/api/feedback"]) {
+test("五个实际调用点均携带分享码", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const [file,p] of [
+    ["app/page.tsx","/api/assess"], ["app/page.tsx","/api/plan"], ["app/page.tsx","/api/courses/search"],
+    ["components/CourseChange.tsx","/api/feedback"], ["components/WeekReview.tsx","/api/review"],
+  ]) {
+    const src = await readFile(new URL("../"+file, import.meta.url),"utf8");
     assert.ok(src.includes(`fetch(apiUrl("${p}")`), `${p} 必须走 apiUrl`);
     assert.ok(!src.includes(`fetch("${p}"`), `${p} 不能直连`);
   }
