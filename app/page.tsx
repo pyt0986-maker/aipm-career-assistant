@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import VoiceTextarea from "@/components/VoiceTextarea";
 import {
   login,
@@ -129,6 +129,8 @@ export default function Home() {
   // ---------- 第 ④ 步：看计划 ----------
   const [plan, setPlan] = useState<LearningPlan | null>(null);
   // 输入框用字符串存，允许中途清空（存数字的话删光会被立刻改回 1，删不掉）
+  const [weeklyGoal, setWeeklyGoal] = useState("");
+  const planRequest = useRef(0);
   const [weeklyHours, setWeeklyHours] = useState("3");
   const [weeks, setWeeks] = useState("6");
   const [planLoading, setPlanLoading] = useState(false);
@@ -148,6 +150,7 @@ export default function Home() {
       const savedPlan = getPlan(session.userId);
       setPlan(savedPlan && !savedPlan.backlog ? { ...savedPlan, ...scheduleTasks(savedPlan.tasks, savedPlan.weeklyHours, savedPlan.weeks) } : savedPlan);
       if (savedPlan) {
+        setWeeklyGoal(savedPlan.weeklyGoal ?? "");
         setWeeklyHours(String(savedPlan.weeklyHours));
         setWeeks(String(savedPlan.weeks));
         setStage("plan");
@@ -184,6 +187,9 @@ export default function Home() {
     setStage("login");
     setIntake({ skills: [], openAnswers: [] });
     setAssessment({ answers: [], results: [], confirmed: false });
+    planRequest.current++;
+    setPlanLoading(false);
+    setWeeklyGoal("");
     setPlan(null);
     setQuestionIndex(0);
     setSaveStatus("");
@@ -357,6 +363,20 @@ export default function Home() {
     return Number.isFinite(n) ? n : 0;
   }
 
+  const goalField = (
+    <label className="field-label">
+      这周有没有特别想学或马上要用的内容？（选填）
+      <textarea rows={2} maxLength={500} value={weeklyGoal}
+        placeholder="例如：我想把项目收到的一条用户反馈写成一页产品需求文档"
+        onChange={event => {
+          planRequest.current++;
+          setPlanLoading(false);
+          setWeeklyGoal(event.target.value);
+        }} />
+      <span className="field-hint">留空时按能力诊断安排。填写后会从本周预算中预留 30 分钟练习。</span>
+    </label>
+  );
+
   async function handleGeneratePlan() {
     if (!user || planLoading) return;
     const hoursNum = readNumber(weeklyHours);
@@ -365,6 +385,7 @@ export default function Home() {
       setPlanNotice("请先填写每周可投入的小时数和计划周期，两项都要大于 0。");
       return;
     }
+    const requestId = ++planRequest.current;
     setPlanLoading(true);
     setPlanNotice("");
     try {
@@ -375,6 +396,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          weeklyGoal: weeklyGoal.trim(),
           weeklyHours: hoursNum,
           weeks: weeksNum,
           results: assessment.results.map((r) => ({
@@ -388,10 +410,10 @@ export default function Home() {
         }),
       });
       const data = await res.json();
+      if (requestId !== planRequest.current) return;
       if (!res.ok || !data.plan) throw new Error(data.error || "生成失败");
       const next = data.plan as LearningPlan;
       setPlan(next);
-      if (user) savePlan(user.userId, next);
       if (data.degraded) {
         setPlanNotice(
           data.degraded === "no-api-key"
@@ -403,9 +425,10 @@ export default function Home() {
       }
       setStage("plan");
     } catch (e) {
+      if (requestId !== planRequest.current) return;
       setPlanNotice(`生成失败：${e instanceof Error ? e.message : "未知错误"}，请重试。`);
     } finally {
-      setPlanLoading(false);
+      if (requestId === planRequest.current) setPlanLoading(false);
     }
   }
 
@@ -445,7 +468,6 @@ export default function Home() {
         feedbacks: [...plan.feedbacks, record],
       };
       setPlan(next);
-      savePlan(user.userId, next);
       setFeedbackFor(null);
       setFeedbackText("");
       setPlanNotice(
@@ -894,7 +916,9 @@ export default function Home() {
                 placeholder="例如：6"
                 spellCheck={false}
               />
+              {goalField}
             </div>
+            {planNotice && <div className="notice">{planNotice}</div>}
             <button
               className="btn btn-primary btn-block"
               onClick={handleGeneratePlan}
@@ -1008,7 +1032,7 @@ export default function Home() {
                       <div className="task-adjusted">已按你的反馈调整 {task.feedbackCount} 次</div>
                     )}
 
-                    <div className="task-feedback">
+                    {task.id !== "weekly-goal" && <div className="task-feedback">
                       {feedbackFor === task.id ? (
                         <div className="feedback-box">
                           <VoiceTextarea
@@ -1042,7 +1066,7 @@ export default function Home() {
                           这门不合适？说一句，当场换一门 ▸
                         </button>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 ))}
             </div>
@@ -1064,7 +1088,12 @@ export default function Home() {
             </div>
           )}
 
-          <button className="btn btn-primary btn-block" onClick={handleConfirmPlan}>
+          {goalField}
+          <button className="btn btn-ghost" onClick={handleGeneratePlan} disabled={planLoading || !!swappingTask}>
+            {planLoading ? "正在调整…" : "按当前目标重新生成草稿"}
+          </button>
+          <button className="btn btn-primary btn-block" onClick={handleConfirmPlan}
+            disabled={planLoading || !!swappingTask || weeklyGoal.trim() !== (plan.weeklyGoal ?? "")}>
             {plan.confirmed ? "计划已确认 ✓" : "确认这份计划"}
           </button>
           <div className="save-status">
@@ -1072,9 +1101,6 @@ export default function Home() {
           </div>
           <div className="plan-foot-actions">
             <button className="link-btn" onClick={() => setStage("result")}>← 返回诊断报告</button>
-            <button className="link-btn" onClick={handleGeneratePlan} disabled={planLoading}>
-              {planLoading ? "重新生成中…" : "按当前反馈重新生成计划 ↻"}
-            </button>
           </div>
         </section>
       )}
