@@ -525,6 +525,8 @@ export default function Home() {
           ].map((s) => ({
             name: s.name,
             familiarity: s.picked?.familiarity ?? null,
+            // 用户举的例子也带上，让计划能引用真实场景，不只是按标签排时长
+            example: s.picked?.example?.trim() || undefined,
           })),
           corrections,
         }),
@@ -888,7 +890,7 @@ export default function Home() {
             <div style={{ marginTop: 24 }}>
               <div className="field-label" style={{ marginTop: 0 }}>
                 每项你熟悉到什么程度
-                <span className="field-hint">选「一般」或「不确定」时，请举一个你做过的例子</span>
+                <span className="field-hint">每项都举一个你做过的例子，标了「熟悉」也建议写</span>
               </div>
               {intake.skills.map((s) => (
                 <div className="skill-row" key={s.id}>
@@ -908,17 +910,15 @@ export default function Home() {
                       </button>
                     ))}
                   </div>
-                  {s.familiarity !== "熟悉" && (
-                    <div className="fam-example">
-                      <VoiceTextarea
-                        key={s.id}
-                        value={s.example}
-                        onChange={(v) => setSkillExample(s.id, v)}
-                        placeholder={`举一个你用「${s.name}」做过的事，当时具体做了什么？`}
-                        rows={2}
-                      />
-                    </div>
-                  )}
+                  <div className="fam-example">
+                    <VoiceTextarea
+                      key={s.id}
+                      value={s.example}
+                      onChange={(v) => setSkillExample(s.id, v)}
+                      placeholder={`举一个你用「${s.name}」做过的事，当时具体做了什么？`}
+                      rows={2}
+                    />
+                  </div>
                 </div>
               ))}
             </div>

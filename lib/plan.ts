@@ -80,6 +80,8 @@ export type SkillFamiliarity = "熟悉" | "一般" | "不确定";
 export interface SkillPreference {
   name: string;
   familiarity: SkillFamiliarity | null;
+  /** 用户举的实际例子（任何熟悉度都可填），供计划引用真实场景 */
+  example?: string;
   group?: string;
 }
 
