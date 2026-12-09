@@ -127,6 +127,9 @@ export default function Home() {
   const [renameError, setRenameError] = useState("");
   const [intake, setIntake] = useState<IntakeState>({ skills: [], openAnswers: [] });
   const [customSkill, setCustomSkill] = useState("");
+  // 用户自定义技能实时搜到的课程（只存 BV 号，生成计划时服务端会重新核实）
+  const [liveCourses, setLiveCourses] = useState<{ bvid: string; skill: string }[]>([]);
+  const [courseSearchNote, setCourseSearchNote] = useState("");
   const [saveStatus, setSaveStatus] = useState("");
   const [assessment, setAssessment] = useState<AssessmentState>({
     answers: [],
@@ -325,11 +328,35 @@ export default function Home() {
     setSaveStatus("");
   }
 
-  function addCustomSkill() {
+  async function addCustomSkill() {
     const name = customSkill.trim();
     if (!name) return;
+    const isPreset = SKILL_GROUPS.some((g) => g.items.some((i) => i.name === name));
     if (!intake.skills.find((s) => s.name === name)) toggleSkill(name);
     setCustomSkill("");
+    // 预设标签在课程库里已有对口课；只有用户自己补的能力才需要实时找课
+    if (isPreset || liveCourses.some((c) => c.skill === name)) return;
+    setCourseSearchNote(`正在为「${name}」找已核实的 B 站课程…`);
+    try {
+      const res = await fetch("/api/courses/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skill: name }),
+      });
+      const data = await res.json();
+      const found: { bvid: string }[] = Array.isArray(data.courses) ? data.courses : [];
+      if (found.length) {
+        setLiveCourses((prev) => [
+          ...prev.filter((c) => c.skill !== name),
+          ...found.slice(0, 2).map((c) => ({ bvid: c.bvid, skill: name })),
+        ]);
+        setCourseSearchNote(`已为「${name}」找到 ${found.length} 门已核实课程，会排进你的计划。`);
+      } else {
+        setCourseSearchNote(`暂时没为「${name}」找到合适的已核实课程，计划里会先安排自主练习。`);
+      }
+    } catch {
+      setCourseSearchNote(`「${name}」的找课请求失败，计划里会先安排自主练习。`);
+    }
   }
 
   function setFamiliarity(id: string, value: Familiarity) {
@@ -529,6 +556,8 @@ export default function Home() {
             example: s.picked?.example?.trim() || undefined,
           })),
           corrections,
+          // 用户自定义技能实时找到的课程：只传 BV 号，服务端会重新核实真实字段
+          extraCourses: liveCourses,
         }),
       });
       const data = await res.json();
@@ -865,6 +894,9 @@ export default function Home() {
               ＋
             </button>
           </div>
+          {courseSearchNote && (
+            <div className="voice-tip" style={{ marginTop: 8 }}>{courseSearchNote}</div>
+          )}
           {SKILL_GROUPS.map((group) => (
             <div key={group.label} style={{ marginTop: 18 }}>
               <div className="skill-group-label">

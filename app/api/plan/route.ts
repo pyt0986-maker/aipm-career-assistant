@@ -9,6 +9,8 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { callDeepSeekJSON, hasApiKey } from "@/lib/deepseek";
+import { registerCourses, type Course } from "@/lib/courses";
+import { verifyCourseByBvid } from "@/lib/bilibili";
 import {
   buildLocalPlan,
   courseSummaryForPrompt,
@@ -59,6 +61,17 @@ export async function POST(req: NextRequest) {
   if (!Array.isArray(results) || !Number.isFinite(weeklyHours) || weeklyHours <= 0 ||
       !Number.isFinite(weeks) || weeks <= 0) {
     return NextResponse.json({ error: "INVALID_REQUEST" }, { status: 400 });
+  }
+
+  // 用户补充的自定义技能：前端只传 BV 号，服务端重新用 B 站接口核实真实字段，
+  // 核实通过才注册进课程库——不信任前端传来的标题/链接，避免伪造课程。
+  if (Array.isArray(body.extraCourses) && body.extraCourses.length) {
+    const verified = await Promise.all(
+      body.extraCourses.slice(0, 8).map((x) =>
+        verifyCourseByBvid(String(x?.bvid ?? ""), String(x?.skill ?? ""))
+      )
+    );
+    registerCourses(verified.filter(Boolean) as Course[]);
   }
 
   // 无论 AI 是否可用，先准备本地计划作为兜底

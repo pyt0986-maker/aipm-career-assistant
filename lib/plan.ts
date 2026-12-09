@@ -13,7 +13,7 @@
  * 所有任务总时长受每周预算约束；没有对口课、或换无可换时，用「自主练习」补位。
  */
 import type { AssessmentResult } from "./assess";
-import { COURSES, coursesForDimension, getCourse, isKnownCourse, type Course } from "./courses";
+import { COURSES, coursesForDimension, coursesForSkill, getCourse, isKnownCourse, type Course } from "./courses";
 
 /** 任务来源：AI 决策 / 本地规则 */
 export type PlanSource = "ai" | "local-rules";
@@ -95,6 +95,8 @@ export interface PlanRequest {
   corrections?: string[];
   /** 用户点的技能标签及熟悉度，用于安排技能练习（含没勾选的未接触技能） */
   skills?: SkillPreference[];
+  /** 前端实时搜到的自定义技能课程（只传 bvid，服务端会重新核实，不信任前端字段） */
+  extraCourses?: { bvid: string; skill: string }[];
 }
 
 /** 换课请求（前端 → 服务端） */
@@ -234,8 +236,12 @@ export function hydrateTask(
  *
  * 规则（用户明确要求）：没点标签=还没接触→练最多；「一般」次之；「熟悉」最少（不重复安排）。
  * 用「时长 + 名额」两个维度同时体现强弱：未接触 30 分钟/项且名额最多，熟悉不单独排。
- * 技能是具体工具能力（Excel / Figma / AI 工具应用），课程库只按诊断维度 q1-q6 挂课，
- * 没有对口的已核实课程，所以技能任务一律走「自主练习」，绝不编造课程。
+ *
+ * 每项技能绑一门「已核实的对口课程」：课程库按 SKILL_GROUPS 标签挂课，
+ * 用户补充的自定义技能由服务端实时搜索并核实后注册。课程 ID 只来自课程库，
+ * 名称/链接/章节一律由 hydrateTask 还原，绝不编造。
+ * minutes 仍是按熟悉度分层的「本周投入时长」，课程全片多久会在理由里如实写明。
+ * 查不到对口课就退回「自主练习」。
  */
 export function buildSkillTasks(
   skills: SkillPreference[] = []
@@ -248,6 +254,7 @@ export function buildSkillTasks(
 
   const sorted = [...skills].sort((a, b) => rank(a.familiarity) - rank(b.familiarity));
   const used = [0, 0, 0, 0];
+  const usedCourses = new Set<string>();
   const tasks: PlanTask[] = [];
   let omitted = 0;
 
@@ -260,18 +267,31 @@ export function buildSkillTasks(
       continue;
     }
     used[r]++;
+
+    // 优先选这门技能里还没被别的任务用掉的课，避免整份计划反复推同一门
+    const candidates = coursesForSkill(name);
+    const course = candidates.find((c) => !usedCourses.has(c.id)) ?? candidates[0];
+    if (course) usedCourses.add(course.id);
+    const minutes = MINUTES[r];
+    const full = course?.minutes;
+    const courseNote = course
+      ? `本周先投入 ${minutes} 分钟${full && full > minutes ? `（课程全片约 ${full} 分钟，可分几次看）` : ""}，从 P1「${course.verifiedChapter}」开始。`
+      : `本周投入 ${minutes} 分钟做一件真实的小事。`;
+
     tasks.push({
       ...hydrateTask({
         id: `skill_${tasks.length}_${encodeURIComponent(name).slice(0, 12)}`,
         questionId: `skill_${tasks.length}`,
         dimension: `技能·${name}`,
         week: 1,
-        courseId: "practice",
+        courseId: course?.id ?? "practice",
         source: "local-rules",
-        reason: `你在这项技能上${LABEL[r]}，所以安排了${r === 0 ? "最多" : "一次"}上手练习${r === 0 ? "——没接触过的先补" : ""}。`,
-        exercise: `用「${name}」做一件你手头真实的小事：写下具体步骤、用到了什么、卡在哪里。`,
+        reason: `你在这项技能上${LABEL[r]}，所以安排了${r === 0 ? "最多" : "一次"}上手练习${r === 0 ? "——没接触过的先补" : ""}。${courseNote}`,
+        exercise: course
+          ? `照着《${course.title}》的 P1 做一遍，再用「${name}」完成一件自己手头的小事，记下卡在哪一步。`
+          : `用「${name}」做一件你手头真实的小事：写下具体步骤、用到了什么、卡在哪里。`,
       }),
-      minutes: MINUTES[r],
+      minutes,
     });
   }
   return { tasks, omitted };
@@ -390,7 +410,8 @@ export function scheduleTasks(candidates: PlanTask[], weeklyHours: number, weeks
 
 /** 供服务端 prompt 使用的课程摘要——只给已核实字段，AI 无法凭空引用 */
 export function courseSummaryForPrompt(): string {
-  return COURSES.map((c) => {
+  // 只把按诊断维度挂的课交给 AI 选；技能课由程序按标签绑定，不进 prompt，避免撑爆上下文
+  return COURSES.filter((c) => c.dimensions.length > 0).map((c) => {
     const dur = c.minutes ? `${c.minutes}分钟` : `${c.episodeCount}集`;
     return `- ID=${c.id} | 维度=${c.dimensions.join(",")} | 标题=${c.title} | 难度=${c.level} | 节奏=${c.pace} | 时长=${dur} | 依据=${c.matchBasis}`;
   }).join("\n");

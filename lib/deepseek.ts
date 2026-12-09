@@ -14,12 +14,12 @@ export function hasApiKey(): boolean {
 }
 
 /** 调用 DeepSeek，返回解析后的 JSON 对象；任何失败都抛错，由调用方走本地降级 */
-export async function callDeepSeekJSON<T>(system: string, user: string): Promise<T> {
+export async function callDeepSeekJSON<T>(system: string, user: string, timeoutMs = 20000): Promise<T> {
   if (!hasApiKey()) throw new Error("NO_API_KEY");
   const key = process.env.DEEPSEEK_API_KEY!.trim();
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000); // 20s 超时，避免卡住用户
+  const timeout = setTimeout(() => controller.abort(), timeoutMs); // 默认 20s；实时搜课会传更短的超时
 
   let text: string;
   try {

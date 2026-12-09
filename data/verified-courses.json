@@ -1,0 +1,985 @@
+{
+  "verifiedAt": "2026-12-09",
+  "source": "api.bilibili.com/x/web-interface/view + wbi/search/type",
+  "courses": [
+    {
+      "bvid": "BV14APFe1EV2",
+      "title": "DeepSeek最新使用教程（干货满满）",
+      "url": "https://www.bilibili.com/video/BV14APFe1EV2",
+      "owner": "河馬大王",
+      "publishedAt": "2025-02-21",
+      "episodeCount": 34,
+      "verifiedChapter": "01-deepseek使用指南概述",
+      "seconds": 8243,
+      "verifiedAt": "2026-12-09",
+      "play": 896928
+    },
+    {
+      "bvid": "BV1xFJ26tEoG",
+      "title": "AI产品经理作品集：Vibe Coding实操 ChatBI落地写进简历",
+      "url": "https://www.bilibili.com/video/BV1xFJ26tEoG",
+      "owner": "AI产品经理PMGao",
+      "publishedAt": "2026-10-15",
+      "episodeCount": 22,
+      "verifiedChapter": "1.AIPM项目实操：从0-1 Vibe Coding实操 ChatBI落地写进简历",
+      "seconds": 10538,
+      "verifiedAt": "2026-12-09",
+      "play": 79401
+    },
+    {
+      "bvid": "BV1G2G369EZp",
+      "title": "28 分钟完整版：如何打造 AI-native 组织（5 个实践）",
+      "url": "https://www.bilibili.com/video/BV1G2G369EZp",
+      "owner": "张咋啦Zara",
+      "publishedAt": "2026-08-01",
+      "episodeCount": 1,
+      "verifiedChapter": "28 分钟完整版：如何打造 AI-native 组织（5 个实践）",
+      "seconds": 1690,
+      "verifiedAt": "2026-12-09",
+      "play": 75547
+    },
+    {
+      "bvid": "BV1aeLqzUE6L",
+      "title": "10分钟讲清楚 Prompt, Agent, MCP 是什么",
+      "url": "https://www.bilibili.com/video/BV1aeLqzUE6L",
+      "owner": "隔壁的程序员老王",
+      "publishedAt": "2025-05-01",
+      "episodeCount": 1,
+      "verifiedChapter": "10分钟讲清楚 Prompt, Agent, MCP 是什么",
+      "seconds": 699,
+      "verifiedAt": "2026-12-09",
+      "play": 921669
+    },
+    {
+      "bvid": "BV1JLN2z4EZQ",
+      "title": "RAG 工作机制详解——一个高质量知识库背后的技术全流程",
+      "url": "https://www.bilibili.com/video/BV1JLN2z4EZQ",
+      "owner": "马克的技术工作坊",
+      "publishedAt": "2025-06-21",
+      "episodeCount": 1,
+      "verifiedChapter": "RAG 工作机制详解——一个高质量知识库背后的技术全流程",
+      "seconds": 1022,
+      "verifiedAt": "2026-12-09",
+      "play": 478383
+    },
+    {
+      "bvid": "BV1hj5DzyE5d",
+      "title": "【RAG-全集】最适合新手的大模型RAG入门课程（大佬勿扰啦）",
+      "url": "https://www.bilibili.com/video/BV1hj5DzyE5d",
+      "owner": "费曼学徒冬瓜",
+      "publishedAt": "2025-04-22",
+      "episodeCount": 1,
+      "verifiedChapter": "【RAG-全集】最适合新手的大模型RAG入门课程（大佬勿扰啦）",
+      "seconds": 4203,
+      "verifiedAt": "2026-12-09",
+      "play": 99863
+    },
+    {
+      "bvid": "BV1emKb6sE93",
+      "title": "2026本地大模型横评：13款开源模型，4000元丐版硬件本地部署实战！Qwen3.6、Gemma 4、Ornith 1.0 全部上场！",
+      "url": "https://www.bilibili.com/video/BV1emKb6sE93",
+      "owner": "碳基生物退役指南",
+      "publishedAt": "2026-07-21",
+      "episodeCount": 1,
+      "verifiedChapter": "2026本地大模型横评：13款开源模型，4000元丐版硬件本地部署实战！Qwen3.6、Gemma 4、Ornith 1.0 全部上场！",
+      "seconds": 1163,
+      "verifiedAt": "2026-12-09",
+      "play": 130434
+    },
+    {
+      "bvid": "BV1S6KezyEMn",
+      "title": "根本用不完！全球 16 家官方免费大模型 API ：Gemini-2.5-pro | o3 | DeepSeek——2506最新重置版",
+      "url": "https://www.bilibili.com/video/BV1S6KezyEMn",
+      "owner": "橘鸦Juya",
+      "publishedAt": "2025-06-24",
+      "episodeCount": 1,
+      "verifiedChapter": "根本用不完！全球 16 家官方免费大模型 API ：Gemini-2.5-pro | o3 | DeepSeek——2506最新重置版",
+      "seconds": 764,
+      "verifiedAt": "2026-12-09",
+      "play": 238079
+    },
+    {
+      "bvid": "BV1oG3w6wEZB",
+      "title": "【Codex入门】10分钟速通Codex搞定Vibe Coding!",
+      "url": "https://www.bilibili.com/video/BV1oG3w6wEZB",
+      "owner": "学姐潇潇",
+      "publishedAt": "2026-07-27",
+      "episodeCount": 1,
+      "verifiedChapter": "Codex入门",
+      "seconds": 732,
+      "verifiedAt": "2026-12-09",
+      "play": 165301
+    },
+    {
+      "bvid": "BV1ACzLB2Ewu",
+      "title": "AI全自动编程？零基础也能开发网站和软件！",
+      "url": "https://www.bilibili.com/video/BV1ACzLB2Ewu",
+      "owner": "萌sir壹号",
+      "publishedAt": "2026-01-22",
+      "episodeCount": 1,
+      "verifiedChapter": "AI全自动编程？零基础也能开发网站和软件！",
+      "seconds": 438,
+      "verifiedAt": "2026-12-09",
+      "play": 78919
+    },
+    {
+      "bvid": "BV15t4y1U7RP",
+      "title": "交互设计的用户调研 | 如何在作品集上体现交互设计用户调研",
+      "url": "https://www.bilibili.com/video/BV15t4y1U7RP",
+      "owner": "恒恒战神",
+      "publishedAt": "2020-04-04",
+      "episodeCount": 1,
+      "verifiedChapter": "front_1",
+      "seconds": 986,
+      "verifiedAt": "2026-12-09",
+      "play": 14054
+    },
+    {
+      "bvid": "BV1Ju411q7yM",
+      "title": "产品经理究竟如何做用户调研？",
+      "url": "https://www.bilibili.com/video/BV1Ju411q7yM",
+      "owner": "殷悦Melody",
+      "publishedAt": "2022-03-20",
+      "episodeCount": 1,
+      "verifiedChapter": "03 产品如何做用户调研",
+      "seconds": 335,
+      "verifiedAt": "2026-12-09",
+      "play": 21719
+    },
+    {
+      "bvid": "BV1Yf421B7Da",
+      "title": "IT项目实施：七招搞定需求调研",
+      "url": "https://www.bilibili.com/video/BV1Yf421B7Da",
+      "owner": "杨总监聊软件",
+      "publishedAt": "2024-06-22",
+      "episodeCount": 1,
+      "verifiedChapter": "IT项目实施：七招搞定需求调研",
+      "seconds": 1701,
+      "verifiedAt": "2026-12-09",
+      "play": 6682
+    },
+    {
+      "bvid": "BV1gM4y1P77F",
+      "title": "市场调查：跟世界上最厉害的人学用户访谈",
+      "url": "https://www.bilibili.com/video/BV1gM4y1P77F",
+      "owner": "怪木西西坐地铁去上班",
+      "publishedAt": "2021-11-23",
+      "episodeCount": 1,
+      "verifiedChapter": "1637666278625.mp4",
+      "seconds": 808,
+      "verifiedAt": "2026-12-09",
+      "play": 14155
+    },
+    {
+      "bvid": "BV17Q4y1D7KD",
+      "title": "用户访谈的五个步骤",
+      "url": "https://www.bilibili.com/video/BV17Q4y1D7KD",
+      "owner": "Hanz3",
+      "publishedAt": "2021-10-10",
+      "episodeCount": 1,
+      "verifiedChapter": "用户访谈的五个步骤",
+      "seconds": 469,
+      "verifiedAt": "2026-12-09",
+      "play": 8174
+    },
+    {
+      "bvid": "BV1vg41137HB",
+      "title": "手把手教你写竞品分析",
+      "url": "https://www.bilibili.com/video/BV1vg41137HB",
+      "owner": "刘大大vxchanpin628",
+      "publishedAt": "2021-05-31",
+      "episodeCount": 1,
+      "verifiedChapter": "手把手教你写竞品分析",
+      "seconds": 1147,
+      "verifiedAt": "2026-12-09",
+      "play": 84756
+    },
+    {
+      "bvid": "BV1dT4y1L7Q8",
+      "title": "【产品小白必看】4步助你快速输出惊艳老板的竞品分析报告｜竞品数据网站分享｜产品经理入门",
+      "url": "https://www.bilibili.com/video/BV1dT4y1L7Q8",
+      "owner": "斯前想后来",
+      "publishedAt": "2020-07-19",
+      "episodeCount": 1,
+      "verifiedChapter": "竞品",
+      "seconds": 552,
+      "verifiedAt": "2026-12-09",
+      "play": 174649
+    },
+    {
+      "bvid": "BV1ULEz6gE7v",
+      "title": "【电商小白进阶篇】老板让你做竞品分析，该怎么做？10年电商运营牛马白话版 求职天猫淘宝小红书抖音京东拼多多电商运营课程",
+      "url": "https://www.bilibili.com/video/BV1ULEz6gE7v",
+      "owner": "10年电商职场MELODY",
+      "publishedAt": "2026-06-11",
+      "episodeCount": 1,
+      "verifiedChapter": "【电商小白进阶篇】老板让你做竞品分析，该怎么做？10年电商运营牛马白话版 求职天猫淘宝小红书抖音京东拼多多电商运营课程",
+      "seconds": 770,
+      "verifiedAt": "2026-12-09",
+      "play": 5823
+    },
+    {
+      "bvid": "BV1kv4y1A7rH",
+      "title": "PRD产品设计文档怎么写？手把手来教你。",
+      "url": "https://www.bilibili.com/video/BV1kv4y1A7rH",
+      "owner": "产品经理毛毛",
+      "publishedAt": "2022-05-21",
+      "episodeCount": 1,
+      "verifiedChapter": "B",
+      "seconds": 1214,
+      "verifiedAt": "2026-12-09",
+      "play": 132455
+    },
+    {
+      "bvid": "BV1NY41147yW",
+      "title": "从0到1，写出一份完美的PRD文档，让开发“傻瓜式”阅读需求文档！",
+      "url": "https://www.bilibili.com/video/BV1NY41147yW",
+      "owner": "慕课网官方账号",
+      "publishedAt": "2021-11-18",
+      "episodeCount": 22,
+      "verifiedChapter": "课程引言",
+      "seconds": 5394,
+      "verifiedAt": "2026-12-09",
+      "play": 52204
+    },
+    {
+      "bvid": "BV1G64y147Sh",
+      "title": "【Re：从零开始系列番外篇】：管理信息系统！业务流程图，数据流程图，决策树的讲解~",
+      "url": "https://www.bilibili.com/video/BV1G64y147Sh",
+      "owner": "杰咕咕Uaena",
+      "publishedAt": "2021-07-07",
+      "episodeCount": 1,
+      "verifiedChapter": "Rec 0001",
+      "seconds": 879,
+      "verifiedAt": "2026-12-09",
+      "play": 293993
+    },
+    {
+      "bvid": "BV1ge41137C6",
+      "title": "业务流程图纯享版",
+      "url": "https://www.bilibili.com/video/BV1ge41137C6",
+      "owner": "iouoouR",
+      "publishedAt": "2022-09-03",
+      "episodeCount": 1,
+      "verifiedChapter": "业务流程图纯享版",
+      "seconds": 929,
+      "verifiedAt": "2026-12-09",
+      "play": 63503
+    },
+    {
+      "bvid": "BV1XHx6zDErH",
+      "title": "产品经理必会的业务流程及系统流程图（超详细）",
+      "url": "https://www.bilibili.com/video/BV1XHx6zDErH",
+      "owner": "大田说产品经理",
+      "publishedAt": "2025-10-09",
+      "episodeCount": 1,
+      "verifiedChapter": "产品经理必会的业务流程及系统流程图（超详细）",
+      "seconds": 885,
+      "verifiedAt": "2026-12-09",
+      "play": 14780
+    },
+    {
+      "bvid": "BV1y14y1n7CE",
+      "title": "10分钟快速学会画产品原型，新手产品经理必备技能，原型设计工具测评推荐",
+      "url": "https://www.bilibili.com/video/BV1y14y1n7CE",
+      "owner": "斯前想后来",
+      "publishedAt": "2022-11-30",
+      "episodeCount": 1,
+      "verifiedChapter": "产品经理必备技能之原型设计｜新手入门基础教程，原型制作工具测评推荐",
+      "seconds": 848,
+      "verifiedAt": "2026-12-09",
+      "play": 83243
+    },
+    {
+      "bvid": "BV1AE411Y7GB",
+      "title": "如何快速入门小程序产品原型设计",
+      "url": "https://www.bilibili.com/video/BV1AE411Y7GB",
+      "owner": "墨刀Modao",
+      "publishedAt": "2019-10-27",
+      "episodeCount": 1,
+      "verifiedChapter": "如何快速入门小程序产品原型设计",
+      "seconds": 1804,
+      "verifiedAt": "2026-12-09",
+      "play": 19119
+    },
+    {
+      "bvid": "BV1E8411B7m4",
+      "title": "一招学会，产品页面构建--原型设计产品设计产品经理课程",
+      "url": "https://www.bilibili.com/video/BV1E8411B7m4",
+      "owner": "黑马产品经理",
+      "publishedAt": "2023-09-08",
+      "episodeCount": 1,
+      "verifiedChapter": "一招学会产品页面构建",
+      "seconds": 4633,
+      "verifiedAt": "2026-12-09",
+      "play": 5717
+    },
+    {
+      "bvid": "BV1ME411T7xY",
+      "title": "Excel全套视频教程之函数公式(68集）",
+      "url": "https://www.bilibili.com/video/BV1ME411T7xY",
+      "owner": "蓝桥清月",
+      "publishedAt": "2020-03-09",
+      "episodeCount": 68,
+      "verifiedChapter": "Excel全套视频教程函数公式1.1 想学好Excel函数，你得这样做",
+      "seconds": 15416,
+      "verifiedAt": "2026-12-09",
+      "play": 1228620
+    },
+    {
+      "bvid": "BV16R4y137dj",
+      "title": "【2022最新全套】Excel零基础入门进阶到函数，Excel自学教程从小白到高手入门起步超详细实操教程（Excel教程、Excel函数、Excel技巧）",
+      "url": "https://www.bilibili.com/video/BV16R4y137dj",
+      "owner": "财务大管家",
+      "publishedAt": "2021-12-31",
+      "episodeCount": 37,
+      "verifiedChapter": "01：Excel 入门",
+      "seconds": 19050,
+      "verifiedAt": "2026-12-09",
+      "play": 5253249
+    },
+    {
+      "bvid": "BV1Rb411s7VG",
+      "title": "Xmind思维导图从入门到精通-官方推荐教程",
+      "url": "https://www.bilibili.com/video/BV1Rb411s7VG",
+      "owner": "一只学弱狗",
+      "publishedAt": "2019-03-27",
+      "episodeCount": 12,
+      "verifiedChapter": "1.快速上手：如何安装与卸载",
+      "seconds": 11149,
+      "verifiedAt": "2026-12-09",
+      "play": 723425
+    },
+    {
+      "bvid": "BV1E7411p7fx",
+      "title": "『xmind 』思维导图使用技巧完整分享",
+      "url": "https://www.bilibili.com/video/BV1E7411p7fx",
+      "owner": "芜湖的小飞象",
+      "publishedAt": "2020-02-04",
+      "episodeCount": 1,
+      "verifiedChapter": "『xmind 』思维导图使用技巧完整分享",
+      "seconds": 1085,
+      "verifiedAt": "2026-12-09",
+      "play": 246976
+    },
+    {
+      "bvid": "BV1Ky4MeFERi",
+      "title": "⭐15分钟教你学会xmind基本操作！⭐",
+      "url": "https://www.bilibili.com/video/BV1Ky4MeFERi",
+      "owner": "正能量者吖",
+      "publishedAt": "2024-10-02",
+      "episodeCount": 1,
+      "verifiedChapter": "⭐15分钟教你学会xmind基本操作！⭐",
+      "seconds": 1284,
+      "verifiedAt": "2026-12-09",
+      "play": 176453
+    },
+    {
+      "bvid": "BV19A1YBbEh9",
+      "title": "零基础学产品原型设计｜Axure11原型软件学习系列课",
+      "url": "https://www.bilibili.com/video/BV19A1YBbEh9",
+      "owner": "酸梅干超人的电话亭",
+      "publishedAt": "2025-11-03",
+      "episodeCount": 23,
+      "verifiedChapter": "Axure1.0 认识和安装",
+      "seconds": 21197,
+      "verifiedAt": "2026-12-09",
+      "play": 134420
+    },
+    {
+      "bvid": "BV1iE411x7gS",
+      "title": "黑马程序员产品经理基础课程-4天Axure入门到精通-产品原型设计",
+      "url": "https://www.bilibili.com/video/BV1iE411x7gS",
+      "owner": "黑马程序员",
+      "publishedAt": "2020-03-05",
+      "episodeCount": 41,
+      "verifiedChapter": "day1-01. 产品经理微课介绍",
+      "seconds": 35240,
+      "verifiedAt": "2026-12-09",
+      "play": 336936
+    },
+    {
+      "bvid": "BV1LDUWBjEPD",
+      "title": "2026最新Figma零基础完全入门教程 | 零基础学会Figma | Ul设计入门教程",
+      "url": "https://www.bilibili.com/video/BV1LDUWBjEPD",
+      "owner": "六边形Evan",
+      "publishedAt": "2025-11-22",
+      "episodeCount": 28,
+      "verifiedChapter": "1. Figma介绍-为什么选择使用Figma做UI设计",
+      "seconds": 29807,
+      "verifiedAt": "2026-12-09",
+      "play": 1238733
+    },
+    {
+      "bvid": "BV1qi4y1U7hB",
+      "title": "figma动态组件",
+      "url": "https://www.bilibili.com/video/BV1qi4y1U7hB",
+      "owner": "恒恒战神",
+      "publishedAt": "2022-04-16",
+      "episodeCount": 1,
+      "verifiedChapter": "202204142322",
+      "seconds": 1228,
+      "verifiedAt": "2026-12-09",
+      "play": 42925
+    },
+    {
+      "bvid": "BV1dd4y1s7vr",
+      "title": "SQL语句",
+      "url": "https://www.bilibili.com/video/BV1dd4y1s7vr",
+      "owner": "一块计算机小饼干",
+      "publishedAt": "2022-12-09",
+      "episodeCount": 1,
+      "verifiedChapter": "SQL语句",
+      "seconds": 734,
+      "verifiedAt": "2026-12-09",
+      "play": 477415
+    },
+    {
+      "bvid": "BV1rk4y1Q7Sa",
+      "title": "数据埋点 | 埋点文档的核心内容有哪些？产品经理必知的100个问题",
+      "url": "https://www.bilibili.com/video/BV1rk4y1Q7Sa",
+      "owner": "黑马产品经理",
+      "publishedAt": "2024-01-12",
+      "episodeCount": 1,
+      "verifiedChapter": "20240112数据埋点",
+      "seconds": 680,
+      "verifiedAt": "2026-12-09",
+      "play": 9480
+    },
+    {
+      "bvid": "BV1zi4y1i7as",
+      "title": "详解！产品经理常见的数据指标有哪些？ | 产品经理必知的100个问题",
+      "url": "https://www.bilibili.com/video/BV1zi4y1i7as",
+      "owner": "黑马产品经理",
+      "publishedAt": "2024-01-16",
+      "episodeCount": 1,
+      "verifiedChapter": "20240116数据指标",
+      "seconds": 3042,
+      "verifiedAt": "2026-12-09",
+      "play": 6449
+    },
+    {
+      "bvid": "BV14iKU6eE54",
+      "title": "Trae Work基础教程，实现数据分析和HTML看板！",
+      "url": "https://www.bilibili.com/video/BV14iKU6eE54",
+      "owner": "图寻不熬夜",
+      "publishedAt": "2026-06-29",
+      "episodeCount": 1,
+      "verifiedChapter": "Trae Work基础教程，实现数据分析和HTML看板！",
+      "seconds": 363,
+      "verifiedAt": "2026-12-09",
+      "play": 5958
+    },
+    {
+      "bvid": "BV1Gz42197Vc",
+      "title": "BI 数据可视化看板 - 产品经理数据核心技能",
+      "url": "https://www.bilibili.com/video/BV1Gz42197Vc",
+      "owner": "黑马产品经理",
+      "publishedAt": "2024-03-07",
+      "episodeCount": 1,
+      "verifiedChapter": "BI 数据可视化看板 - 产品经理数据核心技能",
+      "seconds": 3049,
+      "verifiedAt": "2026-12-09",
+      "play": 10567
+    },
+    {
+      "bvid": "BV1ETvTzsEgP",
+      "title": "复盘我的第一个Agent项目（RAG+FunctionCall）| 面试前的系统梳理",
+      "url": "https://www.bilibili.com/video/BV1ETvTzsEgP",
+      "owner": "闪行星",
+      "publishedAt": "2025-08-27",
+      "episodeCount": 1,
+      "verifiedChapter": "复盘我的第一个Agent项目（RAG+FunctionCall）| 面试前的系统梳理",
+      "seconds": 1044,
+      "verifiedAt": "2026-12-09",
+      "play": 206467
+    },
+    {
+      "bvid": "BV1bbB9YTEab",
+      "title": "走上管理岗一定要有SOP思维",
+      "url": "https://www.bilibili.com/video/BV1bbB9YTEab",
+      "owner": "清晖Drina",
+      "publishedAt": "2024-11-29",
+      "episodeCount": 17,
+      "verifiedChapter": "问题汇报SOP：SCQA结构",
+      "seconds": 4937,
+      "verifiedAt": "2026-12-09",
+      "play": 174588
+    },
+    {
+      "bvid": "BV19Ku46xEy6",
+      "title": "竞品分析怎么做？6步SOP全流程拆解（附分析画布+H公司实战案例）",
+      "url": "https://www.bilibili.com/video/BV19Ku46xEy6",
+      "owner": "阿巴清晖项目管理",
+      "publishedAt": "2026-08-13",
+      "episodeCount": 10,
+      "verifiedChapter": "1、竞品分析六步骤",
+      "seconds": 3862,
+      "verifiedAt": "2026-12-09",
+      "play": 5060
+    },
+    {
+      "bvid": "BV17kt2zEEHN",
+      "title": "【电商小白进阶篇】如何提高商品转化率 10年电商运营牛马白话版 天猫淘宝小红书抖音京东电商运营课程",
+      "url": "https://www.bilibili.com/video/BV17kt2zEEHN",
+      "owner": "10年电商职场MELODY",
+      "publishedAt": "2025-08-08",
+      "episodeCount": 1,
+      "verifiedChapter": "【电商小白进阶篇】如何提高商品转化率 10年电商运营牛马白话版 天猫淘宝小红书抖音京东电商运营课程",
+      "seconds": 831,
+      "verifiedAt": "2026-12-09",
+      "play": 12863
+    },
+    {
+      "bvid": "BV1qru46aEMp",
+      "title": "运营人常用的数据分析方法-漏斗分析法怎么用？（详解版",
+      "url": "https://www.bilibili.com/video/BV1qru46aEMp",
+      "owner": "文夕夕的运营思考",
+      "publishedAt": "2026-08-07",
+      "episodeCount": 1,
+      "verifiedChapter": "运营人常用的数据分析方法-漏斗分析法怎么用？（详解版",
+      "seconds": 680,
+      "verifiedAt": "2026-12-09",
+      "play": 4849
+    },
+    {
+      "bvid": "BV1Ydv8BFEWD",
+      "title": "如何比大多数人更清晰地表达你的想法",
+      "url": "https://www.bilibili.com/video/BV1Ydv8BFEWD",
+      "owner": "小涛狂想曲",
+      "publishedAt": "2025-12-30",
+      "episodeCount": 1,
+      "verifiedChapter": "如何比大多数人更清晰地表达你的想法",
+      "seconds": 1052,
+      "verifiedAt": "2026-12-09",
+      "play": 38056
+    },
+    {
+      "bvid": "BV1w54y1Q7cZ",
+      "title": "PPT教程 | PPT高手之路，零基础做出高逼格PPT，免费PPT设计制作技巧教学！OFFICE/WPS/演示/幻灯片/PPT模板/keynote/汇报/总结",
+      "url": "https://www.bilibili.com/video/BV1w54y1Q7cZ",
+      "owner": "L叔的播客",
+      "publishedAt": "2020-05-23",
+      "episodeCount": 17,
+      "verifiedChapter": "PPT教程01：原来PPT的默认设置这么好用！震惊我妈！",
+      "seconds": 33736,
+      "verifiedAt": "2026-12-09",
+      "play": 12122765
+    },
+    {
+      "bvid": "BV1jB4y127WA",
+      "title": "Jira使用教程",
+      "url": "https://www.bilibili.com/video/BV1jB4y127WA",
+      "owner": "猫猪-",
+      "publishedAt": "2022-05-11",
+      "episodeCount": 1,
+      "verifiedChapter": "Jira使用教程",
+      "seconds": 1826,
+      "verifiedAt": "2026-12-09",
+      "play": 88291
+    },
+    {
+      "bvid": "BV1khfFYZE8G",
+      "title": "【Jira入门】10分钟学会用Jira进行项目管理",
+      "url": "https://www.bilibili.com/video/BV1khfFYZE8G",
+      "owner": "奇奇巫wiz",
+      "publishedAt": "2025-04-01",
+      "episodeCount": 1,
+      "verifiedChapter": "【Jira入门】10分钟学会用Jira进行项目管理",
+      "seconds": 639,
+      "verifiedAt": "2026-12-09",
+      "play": 59420
+    },
+    {
+      "bvid": "BV1Cs4y1o77t",
+      "title": "五分钟讲清楚A/B测试模块",
+      "url": "https://www.bilibili.com/video/BV1Cs4y1o77t",
+      "owner": "何处生才",
+      "publishedAt": "2023-03-04",
+      "episodeCount": 1,
+      "verifiedChapter": "五分钟讲清楚A/B测试模块",
+      "seconds": 349,
+      "verifiedAt": "2026-12-09",
+      "play": 1060
+    },
+    {
+      "bvid": "BV1sWMD6MEwX",
+      "title": "【硬核拆解】10分钟深度解析AI大模型幻觉， 从幻觉根源到缓解治理策略全程干货！全程干货无废话，让你少走99%弯路！大模型|LLM",
+      "url": "https://www.bilibili.com/video/BV1sWMD6MEwX",
+      "owner": "大模型基础",
+      "publishedAt": "2026-08-03",
+      "episodeCount": 1,
+      "verifiedChapter": "【硬核拆解】10分钟深度解析AI大模型幻觉， 从幻觉根源到缓解治理策略全程干货！全程干货无废话，让你少走99%弯路！大模型|LLM",
+      "seconds": 698,
+      "verifiedAt": "2026-12-09",
+      "play": 3935
+    },
+    {
+      "bvid": "BV1aZpw6DEMg",
+      "title": "手把手教你构建大模型评测集：从维度设计到自动化落地",
+      "url": "https://www.bilibili.com/video/BV1aZpw6DEMg",
+      "owner": "天涯3615",
+      "publishedAt": "2026-10-06",
+      "episodeCount": 1,
+      "verifiedChapter": "手把手教你构建大模型评测集：从维度设计到自动化落地",
+      "seconds": 2296,
+      "verifiedAt": "2026-12-09",
+      "play": 3616
+    },
+    {
+      "bvid": "BV11vu96nERa",
+      "title": "【AI测评】EvalScope/Langfuse（大模型评估与性能基准测试框架）可观测性平台/ai测评推荐/ai测评工程师/ai测评网站/大模型评测方法与原理",
+      "url": "https://www.bilibili.com/video/BV11vu96nERa",
+      "owner": "学掌门",
+      "publishedAt": "2026-08-10",
+      "episodeCount": 15,
+      "verifiedChapter": "01 AI测评介绍",
+      "seconds": 25631,
+      "verifiedAt": "2026-12-09",
+      "play": 10151
+    },
+    {
+      "bvid": "BV1R3CwzREs6",
+      "title": "【Re:从零开始的AI学习】多 Agent 到底怎么协作？",
+      "url": "https://www.bilibili.com/video/BV1R3CwzREs6",
+      "owner": "卡普迪姆",
+      "publishedAt": "2026-12-05",
+      "episodeCount": 1,
+      "verifiedChapter": "【Re:从零开始的AI学习】多 Agent 到底怎么协作？",
+      "seconds": 518,
+      "verifiedAt": "2026-12-09",
+      "play": 70651
+    },
+    {
+      "bvid": "BV1UT4y1U75R",
+      "title": "手把手教你产品如何做数据分析，产品小白进！",
+      "url": "https://www.bilibili.com/video/BV1UT4y1U75R",
+      "owner": "殷悦Melody",
+      "publishedAt": "2022-03-17",
+      "episodeCount": 1,
+      "verifiedChapter": "02 产品经理怎么做数据分析？",
+      "seconds": 496,
+      "verifiedAt": "2026-12-09",
+      "play": 24306
+    },
+    {
+      "bvid": "BV1d34117735",
+      "title": "作为产品经理的我怎么做数据分析？4步带你入门最实用数据分析技巧",
+      "url": "https://www.bilibili.com/video/BV1d34117735",
+      "owner": "斯前想后来",
+      "publishedAt": "2022-02-13",
+      "episodeCount": 1,
+      "verifiedChapter": "202202131519数据分析",
+      "seconds": 880,
+      "verifiedAt": "2026-12-09",
+      "play": 22808
+    },
+    {
+      "bvid": "BV1d1yJBbE87",
+      "title": "20分钟快速入门飞书多维表格！工作生活效率翻倍提升",
+      "url": "https://www.bilibili.com/video/BV1d1yJBbE87",
+      "owner": "pc喵喵酱",
+      "publishedAt": "2025-11-19",
+      "episodeCount": 1,
+      "verifiedChapter": "20分钟快速入门飞书多维表格！工作生活效率翻倍提升",
+      "seconds": 1265,
+      "verifiedAt": "2026-12-09",
+      "play": 67635
+    },
+    {
+      "bvid": "BV1YrkkzYECH",
+      "title": "飞书多维表格任务同步｜新版任务匹配配置教程 飞书多维表从入门到精通",
+      "url": "https://www.bilibili.com/video/BV1YrkkzYECH",
+      "owner": "多维表格阿龙",
+      "publishedAt": "2026-12-04",
+      "episodeCount": 1,
+      "verifiedChapter": "飞书多维表格任务同步｜新版任务匹配配置教程 飞书多维表从入门到精通",
+      "seconds": 793,
+      "verifiedAt": "2026-12-09",
+      "play": 147
+    },
+    {
+      "bvid": "BV1c7411z7Zt",
+      "title": "PPT入门视频教程-工作型PPT制作",
+      "url": "https://www.bilibili.com/video/BV1c7411z7Zt",
+      "owner": "Office讲师陈飞",
+      "publishedAt": "2020-01-31",
+      "episodeCount": 5,
+      "verifiedChapter": "PPT入门视频教程-工作汇报PPT封面页制作",
+      "seconds": 7199,
+      "verifiedAt": "2026-12-09",
+      "play": 20014
+    },
+    {
+      "bvid": "BV1RN411171U",
+      "title": "行政人事年中工作总结工作汇报PPT 内容完整",
+      "url": "https://www.bilibili.com/video/BV1RN411171U",
+      "owner": "wf0456",
+      "publishedAt": "2023-07-15",
+      "episodeCount": 1,
+      "verifiedChapter": "行政人事年中工作总结工作汇报PPT 内容完整",
+      "seconds": 327,
+      "verifiedAt": "2026-12-09",
+      "play": 2970
+    },
+    {
+      "bvid": "BV1UCLA6eEdX",
+      "title": "运营人常用方法A/B测试，到底是什么怎么用？",
+      "url": "https://www.bilibili.com/video/BV1UCLA6eEdX",
+      "owner": "文夕夕的运营思考",
+      "publishedAt": "2026-05-18",
+      "episodeCount": 1,
+      "verifiedChapter": "运营人常用方法A/B测试，到底是什么怎么用？",
+      "seconds": 457,
+      "verifiedAt": "2026-12-09",
+      "play": 5238
+    },
+    {
+      "bvid": "BV1SyRdYQEva",
+      "title": "跨部门沟通与协作",
+      "url": "https://www.bilibili.com/video/BV1SyRdYQEva",
+      "owner": "AK易",
+      "publishedAt": "2025-04-05",
+      "episodeCount": 5,
+      "verifiedChapter": "跨部门沟通与协作——跨部门沟通的技巧（上）",
+      "seconds": 5715,
+      "verifiedAt": "2026-12-09",
+      "play": 13354
+    },
+    {
+      "bvid": "BV16h411u7XQ",
+      "title": "黄雄：CUBE跳出盒子沙盘——跨部门沟通与协作（上）",
+      "url": "https://www.bilibili.com/video/BV16h411u7XQ",
+      "owner": "易迪思",
+      "publishedAt": "2023-04-06",
+      "episodeCount": 1,
+      "verifiedChapter": "黄雄：CUBE跳出盒子沙盘——跨部门沟通与协作（上）",
+      "seconds": 3532,
+      "verifiedAt": "2026-12-09",
+      "play": 2869
+    },
+    {
+      "bvid": "BV14GE26xEEW",
+      "title": "普通人入门pmp项目管理，非科班、没经验、零基础想转行看这一篇就够了",
+      "url": "https://www.bilibili.com/video/BV14GE26xEEW",
+      "owner": "清晖Drina",
+      "publishedAt": "2026-06-16",
+      "episodeCount": 41,
+      "verifiedChapter": "1.1、什么是项目？（交付类、产品研发类、基础研究类、管理类项目）",
+      "seconds": 13059,
+      "verifiedAt": "2026-12-09",
+      "play": 4832
+    },
+    {
+      "bvid": "BV1sU4y1r7eM",
+      "title": "【项目管理的逻辑】清华大学（全6讲）杨述  精品课程！",
+      "url": "https://www.bilibili.com/video/BV1sU4y1r7eM",
+      "owner": "复利的奇迹价值投资",
+      "publishedAt": "2022-08-18",
+      "episodeCount": 7,
+      "verifiedChapter": "1.1.1 【项目管理的逻辑】1. 职能部门越卖力，企业越官僚？",
+      "seconds": 3765,
+      "verifiedAt": "2026-12-09",
+      "play": 416524
+    },
+    {
+      "bvid": "BV1fc1vztEMp",
+      "title": "【B站精选】20分钟教会你使用DeepSeek+RAGFlow本地部署个人知识库，全程干货无废话，小白也能轻松上手！少走99%的弯路！建议码住！",
+      "url": "https://www.bilibili.com/video/BV1fc1vztEMp",
+      "owner": "Agent全栈开发-",
+      "publishedAt": "2026-12-01",
+      "episodeCount": 1,
+      "verifiedChapter": "【B站精选】20分钟教会你使用DeepSeek+RAGFlow本地部署个人知识库，全程干货无废话，小白也能轻松上手！少走99%的弯路！建议码住！",
+      "seconds": 1864,
+      "verifiedAt": "2026-12-09",
+      "play": 2705
+    },
+    {
+      "bvid": "BV1iweMzXEm2",
+      "title": "AI 提示词工程 上下文工程 15分钟弄懂！",
+      "url": "https://www.bilibili.com/video/BV1iweMzXEm2",
+      "owner": "隔壁的程序员老王",
+      "publishedAt": "2025-08-21",
+      "episodeCount": 1,
+      "verifiedChapter": "AI 提示词工程 上下文工程 15分钟弄懂！",
+      "seconds": 989,
+      "verifiedAt": "2026-12-09",
+      "play": 222680
+    },
+    {
+      "bvid": "BV1NhCVzrEat",
+      "title": "40分钟讲 Agent harness 测评！【小白入门】",
+      "url": "https://www.bilibili.com/video/BV1NhCVzrEat",
+      "owner": "小火火fifi",
+      "publishedAt": "2026-12-07",
+      "episodeCount": 1,
+      "verifiedChapter": "40分钟讲 Agent harness 测评！【小白入门】",
+      "seconds": 2535,
+      "verifiedAt": "2026-12-09",
+      "play": 404
+    },
+    {
+      "bvid": "BV1yw4m1S7Be",
+      "title": "【SQL数据库】SQL两小时半快速入门到精通 建议反复观看 学不会自我反省",
+      "url": "https://www.bilibili.com/video/BV1yw4m1S7Be",
+      "owner": "程序不打烊",
+      "publishedAt": "2024-05-16",
+      "episodeCount": 1,
+      "verifiedChapter": "SQL入门到精通",
+      "seconds": 9991,
+      "verifiedAt": "2026-12-09",
+      "play": 784881
+    },
+    {
+      "bvid": "BV1uj2uB4Eq5",
+      "title": "直播复盘零基础教学，试用小白",
+      "url": "https://www.bilibili.com/video/BV1uj2uB4Eq5",
+      "owner": "无敌黑蚂蚁",
+      "publishedAt": "2025-11-07",
+      "episodeCount": 1,
+      "verifiedChapter": "直播复盘零基础教学，试用小白",
+      "seconds": 1698,
+      "verifiedAt": "2026-12-09",
+      "play": 1068
+    }
+  ],
+  "bySkill": {
+    "AI 工具应用": [
+      "BV14APFe1EV2",
+      "BV1fc1vztEMp"
+    ],
+    "AI 场景判断": [
+      "BV1xFJ26tEoG",
+      "BV1G2G369EZp"
+    ],
+    "提示词编写": [
+      "BV1aeLqzUE6L",
+      "BV1iweMzXEm2"
+    ],
+    "AI 输出核查": [
+      "BV1sWMD6MEwX",
+      "BV1aZpw6DEMg"
+    ],
+    "效果评测与评测集": [
+      "BV1aZpw6DEMg",
+      "BV11vu96nERa"
+    ],
+    "知识库问答": [
+      "BV1JLN2z4EZQ",
+      "BV1hj5DzyE5d"
+    ],
+    "AI 智能体": [
+      "BV1R3CwzREs6",
+      "BV1NhCVzrEat"
+    ],
+    "模型选型与成本": [
+      "BV1emKb6sE93",
+      "BV1S6KezyEMn"
+    ],
+    "AI 编程": [
+      "BV1oG3w6wEZB",
+      "BV1ACzLB2Ewu"
+    ],
+    "需求调研": [
+      "BV15t4y1U7RP",
+      "BV1Ju411q7yM",
+      "BV1Yf421B7Da"
+    ],
+    "用户访谈": [
+      "BV1gM4y1P77F",
+      "BV17Q4y1D7KD"
+    ],
+    "竞品分析": [
+      "BV1vg41137HB",
+      "BV1dT4y1L7Q8",
+      "BV1ULEz6gE7v"
+    ],
+    "PRD 撰写": [
+      "BV1kv4y1A7rH",
+      "BV1NY41147yW"
+    ],
+    "流程图与信息架构": [
+      "BV1G64y147Sh",
+      "BV1ge41137C6",
+      "BV1XHx6zDErH"
+    ],
+    "原型设计": [
+      "BV1y14y1n7CE",
+      "BV1AE411Y7GB",
+      "BV1E8411B7m4"
+    ],
+    "数据分析": [
+      "BV1UT4y1U75R",
+      "BV1d34117735"
+    ],
+    "Excel / 表格处理": [
+      "BV1ME411T7xY",
+      "BV16R4y137dj"
+    ],
+    "Xmind 思维导图": [
+      "BV1Rb411s7VG",
+      "BV1E7411p7fx",
+      "BV1Ky4MeFERi"
+    ],
+    "Axure 原型": [
+      "BV19A1YBbEh9",
+      "BV1iE411x7gS"
+    ],
+    "Figma": [
+      "BV1LDUWBjEPD",
+      "BV1qi4y1U7hB"
+    ],
+    "SQL 取数": [
+      "BV1dd4y1s7vr",
+      "BV1yw4m1S7Be"
+    ],
+    "多维表格": [
+      "BV1d1yJBbE87",
+      "BV1YrkkzYECH"
+    ],
+    "Jira / TAPD": [
+      "BV1jB4y127WA",
+      "BV1khfFYZE8G"
+    ],
+    "汇报材料": [
+      "BV1c7411z7Zt",
+      "BV1RN411171U"
+    ],
+    "指标与埋点": [
+      "BV1rk4y1Q7Sa",
+      "BV1zi4y1i7as"
+    ],
+    "A/B 测试": [
+      "BV1Cs4y1o77t",
+      "BV1UCLA6eEdX"
+    ],
+    "数据看板": [
+      "BV14iKU6eE54",
+      "BV1Gz42197Vc"
+    ],
+    "用户行为分析": [
+      "BV17kt2zEEHN",
+      "BV1qru46aEMp"
+    ],
+    "跨部门协作": [
+      "BV1SyRdYQEva",
+      "BV16h411u7XQ"
+    ],
+    "项目推进": [
+      "BV14GE26xEEW",
+      "BV1sU4y1r7eM"
+    ],
+    "复盘总结": [
+      "BV1ETvTzsEgP",
+      "BV1uj2uB4Eq5"
+    ],
+    "流程优化": [
+      "BV1bbB9YTEab",
+      "BV19Ku46xEy6"
+    ],
+    "向上汇报": [
+      "BV1Ydv8BFEWD",
+      "BV1w54y1Q7cZ"
+    ]
+  }
+}
