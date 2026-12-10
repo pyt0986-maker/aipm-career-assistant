@@ -117,3 +117,21 @@ test("三个自选主题分别返回结果，周预算、板块名额和全计�
     assert.ok(tasks.filter(t=>t.questionId!=="weekly-goal").length<=5);
   }
 });
+
+test("相同时长，小白和有产品经验的 AI 新手按实际诊断分周学习", () => {
+  const questions = load("lib/questions.ts");
+  const assess = load("lib/assess.ts", {"./questions": questions});
+  for (const experienced of [false,true]) {
+    const answer = experienced ? "请他当场演示，看看具体卡在哪一步，记录当时的操作，改完让他独立再试一次，验证是否解决。" : "我会让他再听一遍培训。";
+    const results = questions.QUESTIONS.map((q,i)=>assess.assessAnswer(q,i===0?answer:"不确定",undefined,i!==0));
+    const skills = experienced ? ["需求调研","用户访谈","PRD 撰写","项目推进"].map(name=>({name,familiarity:"熟悉"})) : [];
+    const request = {weeklyHours:3,weeks:4,weeklyGoal:"",skills,results};
+    const {tasks} = plan.buildLocalPlan(request);
+    assert.equal(tasks.some(t=>t.questionId==="q1"),!experienced);
+    assert.ok(tasks.every(t=>t.level!=="进阶"));
+    assert.deepEqual([...new Set(tasks.map(t=>t.week))].sort(),[1,2,3,4]);
+    assert.match(tasks.find(t=>t.questionId==="q5").exercise,experienced?/访谈记录/:/生活/);
+    for(let w=1;w<=4;w++) assert.ok(tasks.filter(t=>t.week===w).reduce((n,t)=>n+t.minutes,0)<=180);
+    if(process.env.SHOW_PLAN_COMPARISON) console.log(JSON.stringify({experienced,tasks:tasks.map(t=>[t.week,t.title,t.minutes])}));
+  }
+});

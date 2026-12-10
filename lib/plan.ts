@@ -545,17 +545,48 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
     const goalNeeds = new Set(requiredFoundations(goal ?? "", []).map(f => f.skill));
     const first = prerequisites.filter(t => goalNeeds.has(t.dimension.slice(3)));
     const ordered = [...first,...goals,...prerequisites.filter(t => !first.includes(t)),...remaining.filter(t => !goals.includes(t))];
+    const productReady = req.results.some(r => r.questionId === "q1" && r.status === "已表现");
+    const aiReady = ["q5","q6"].every(id => req.results.some(r => r.questionId === id && r.status === "已表现"));
+    const scenario = productReady ? "用一条已有的访谈记录" : "用一个生活中遇到的小问题";
+    // Future exercises build on the previous deliverable. A planned week is not evidence of mastery.
+    if (!aiReady && req.results.some(r => ["q5","q6"].includes(r.questionId))) {
+      const stages = [
+        ["提示词编写", scenario+"，写清任务、输入和所需输出，保存第一次回答。"],
+        ["AI 输出核查", "把上一步的回答与原始材料逐句比较，标出一处有依据和一处待核实的说法。"],
+        ["效果评测与评测集", "针对上一步的问题修改提问，自己准备三个有参考答案的例子，对比两版结果。"],
+        ["效果评测与评测集", "自己准备三个有参考答案的例子，检验修改是否对新例子也有效。"],
+      ];
+      for (let week = 2; week <= req.weeks; week++) {
+        const [skill, exercise] = stages[Math.min(week-2,stages.length-1)];
+        const course = week <= stages.length+1 ? coursesForSkill(skill).find(c=>c.level==="入门" &&
+          !req.excludedCourseIds?.includes(c.id) && !ordered.some(t=>t.courseId===c.id)) : undefined;
+        ordered.push({...hydrateTask({id:"progression-"+week,questionId:"progression-"+week,
+          dimension:"技能·"+skill,week,courseId:course?.id ?? "practice",source:"local-rules",
+          reason:"先检查上一阶段的作品，再用它完成本周练习。",exercise:week>5 ?
+            "换一个真实案例，复测上周发现的问题，并记录仍然失败的情况。" : exercise}),minutes:20});
+      }
+    }
     const skillWeek = new Map<string,number>();
-    for (const t of ordered) {
+    for (const candidate of ordered) {
+      let t = candidate;
+      const skillName = t.dimension.replace(/^技能·/, "");
+      const isAi = ["q5","q6"].includes(t.questionId) || SKILL_GROUPS[0].items.some(i =>
+        i.name===skillName || getCourse(t.courseId)?.skills.includes(i.name));
+      if (!aiReady && isAi && t.level==="进阶") {
+        const topic = t.questionId==="q5" ? "AI 工具应用" : t.questionId==="q6" ? "AI 输出核查" : skillName;
+        const intro = coursesForSkill(topic).find(c => c.level==="入门" && !seen.has(c.url) && !req.excludedCourseIds?.includes(c.id));
+        t = {...hydrateTask({...t,courseId:intro?.id ?? "practice",reason:"AI 基础尚待验证，先从入门任务开始。",
+          exercise:t.questionId==="q5" ? scenario+"，分别说明哪一步适合交给 AI、哪一步由人核对。" : t.exercise}),minutes:t.minutes};
+      }
       const skill = t.dimension.replace(/^技能·/, "");
-      const requested = goals.includes(t);
+      const requested = goals.includes(candidate);
       const stage = curriculum.find(s => s.skill === skill);
       const earliest = Math.max(0,...(requested ? first.map(p=>p.dimension.slice(3)) : stage?.needs ?? []).map(n=>skillWeek.get(n) ?? 0));
       const key = t.url || t.courseId;
       if (t.courseId !== "practice" && seen.has(key)) continue;
       const group = SKILL_GROUPS.find(g=>g.items.some(i=>i.name===skill))?.label ??
         (/AI/.test(skill) ? "AI 应用能力" : "产品核心能力");
-      let w = earliest;
+      let w = Math.max(earliest,t.week-1);
       while (w < groups.length && (minutes[w]+t.minutes>budget || (!requested && groups[w].has(group)))) w++;
       if (t.courseId !== "practice") seen.add(key);
       skillWeek.set(skill,w);
