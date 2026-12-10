@@ -2,7 +2,7 @@
  * 发布后的分享链接带 ?sharecode=...，API 网关要求同源请求也把该参数放在 URL 上。
  * 只带 Cookie 时网关返回「链接不完整」的 HTML 而不是 JSON，
  * 前端 res.json() 抛错就会被误判成「AI 不可用 / 接口失败」。
- * 四个前端接口（assess / plan / courses/search / feedback）统一走这里。
+ * 五个前端接口（assess / plan / courses/search / feedback / review）统一走这里。
  */
 
 /** 纯函数，便于回归测试：优先 URL 参数，其次 Cookie */
