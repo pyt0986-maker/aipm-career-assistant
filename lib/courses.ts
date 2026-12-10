@@ -1289,6 +1289,11 @@ export function coursesForSkill(skill: string): Course[] {
     return ns.includes(nk) || nk.includes(ns);
   }));
   if (contains.length) return contains;
+  // 软件名称可能出现在视频标题中，而技能标签使用「汇报材料」等岗位用语。
+  if (/^(ppt|powerpoint|word|excel)$/i.test(key)) {
+    const software = /^(ppt|powerpoint)$/i.test(key) ? /ppt|powerpoint/i : new RegExp("\\b"+key+"\\b","i");
+    return all.filter(c=>software.test(c.title)).sort((a,b)=>Number(a.level==="进阶")-Number(b.level==="进阶"));
+  }
   // 自然语句里拆出长度 ≥2 的词再匹配，避免「我想学 Excel 函数」漏掉已核实的课
   const tokens = key.split(/[\s，,、/·+＋()（）|｜]+/).map(normalizeSkill).filter((t) => t.length >= 2);
   if (!tokens.length) return [];

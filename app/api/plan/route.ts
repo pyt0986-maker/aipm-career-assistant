@@ -14,7 +14,7 @@ import { getRememberedCourse, searchVerifiedCourses, verifyCourseByBvid } from "
 import {
   buildLocalPlan,
   courseSummaryForPrompt,
-  goalSummaryText,
+  goalSummaryText, goalTopics,
   sanitizePlanSummary,
   scheduleWithGoal,
   hydrateTask,
@@ -100,13 +100,12 @@ export async function POST(req: NextRequest) {
   // 用户填的「这周想学」也要有真实课程：课程库里没有对口课时，服务端实时检索并核实后注册。
   // 与自定义技能走同一条链路，不信任前端传来的任何课程字段。
   const goalText = body.weeklyGoal?.trim();
-  if (goalText && coursesForSkill(goalText).length === 0) {
-    const found = await Promise.race([
-      searchVerifiedCourses(goalText, [], 2),
-      new Promise<Course[]>((resolve) => setTimeout(() => resolve([]), 12_000)),
-    ]);
-    registerCourses(found);
-  }
+  const missingTopics = goalTopics(goalText ?? "").filter(topic => !coursesForSkill(topic).length);
+  const resultsByTopic = await Promise.all(missingTopics.slice(0,5).map(topic => Promise.race([
+    searchVerifiedCourses(topic, [], 2),
+    new Promise<Course[]>(resolve => setTimeout(() => resolve([]),12000))
+  ])));
+  registerCourses(resultsByTopic.flat());
   // 供 prompt 明确告诉模型「程序已经绑定了什么」，避免它凭不完整的课程清单推断
   const goalCourse = goalText
     ? coursesForSkill(goalText).filter((c) => !body.excludedCourseIds?.includes(c.id))[0]

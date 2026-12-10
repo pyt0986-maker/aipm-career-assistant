@@ -98,3 +98,22 @@ test("本地规则生成的计划如实说明整体意见未据此调整", () =>
   const p = plan.buildLocalPlan(req("excel", { planNote: "这周太满了" }));
   assert.match(p.summary, /本版由本地规则生成，未据此调整/);
 });
+
+test("三个自选主题分别返回结果，周预算、板块名额和全计划课程去重同时生效", () => {
+  const goal = "我想先学excel。word，ppt这些";
+  const skills = plan.SKILL_GROUPS.flatMap(g => g.items.map(i=>({name:i.name,familiarity:"一般"})));
+  const result = plan.buildLocalPlan(req(goal,{skills,weeklyHours:2}));
+  const all = [...result.tasks,...result.backlog];
+  const selected = all.filter(t=>t.questionId==="weekly-goal");
+  assert.equal(selected.length,3);
+  assert.ok(selected.some(t=>/Excel/i.test(t.title)));
+  assert.ok(selected.some(t=>/ppt/i.test(t.title)));
+  assert.match(result.summary,/word/i);
+  const urls = result.tasks.filter(t=>t.courseId!=="practice").map(t=>t.url);
+  assert.equal(new Set(urls).size,urls.length);
+  for (let week=1;week<=6;week++) {
+    const tasks=result.tasks.filter(t=>t.week===week);
+    assert.ok(tasks.reduce((sum,t)=>sum+t.minutes,0)<=120);
+    assert.ok(tasks.filter(t=>t.questionId!=="weekly-goal").length<=5);
+  }
+});

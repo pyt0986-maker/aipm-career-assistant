@@ -357,6 +357,11 @@ export function goalSummaryText(tasks: PlanTask[], backlog: PlanTask[], goalText
   if (!goal) return "";
   // 周复盘确认的目标走 review-goal，普通自选目标走 weekly-goal，两者都要统计
   const isGoal = (x: PlanTask) => x.questionId === "weekly-goal" || x.questionId === "review-goal";
+  if (goalTopics(goal).length > 1) {
+    return [...tasks,...backlog].filter(isGoal).map(t =>
+      t.dimension+"："+(t.courseId==="practice"?"暂无已核实课程，安排练习":t.title)+
+      (t.week ? "（第"+t.week+"周）" : "（待安排）")).join("；")+"。";
+  }
   const t = tasks.find(isGoal) ?? backlog.find(isGoal);
   if (!t || !tasks.includes(t)) return `你的自选目标「${goal}」暂时放不进当前时间预算，已放进待安排清单。`;
   if (t.week > 1) return `自选目标「${goal}」已排在第 ${t.week} 周，预计 ${t.minutes} 分钟。`;
@@ -445,6 +450,80 @@ export function requiredFoundations(goal:string, skills:SkillPreference[]=[]) {
   });
 }
 
+type SkillItemDef = { name: string; desc?: string };
+
+export const SKILL_GROUPS: { label: string; hint: string; items: SkillItemDef[] }[] = [
+  {
+    label: "AI 应用能力",
+    hint: "AI PM 区别于通用产品岗的部分",
+    items: [
+      { name: "AI 工具应用", desc: "ChatGPT、DeepSeek 这类工具，日常真的在用" },
+      { name: "AI 场景判断", desc: "能判断什么事该交给 AI、什么事不能" },
+      { name: "提示词编写", desc: "把要求写清楚，让 AI 按你的格式输出" },
+      { name: "AI 输出核查", desc: "会核对 AI 说得对不对，不当成事实直接用" },
+      { name: "效果评测与评测集", desc: "准备一批题，检验 AI 答得好不好" },
+      { name: "知识库问答", desc: "让 AI 先查你的资料再回答，少瞎编（业内叫 RAG）" },
+      { name: "AI 智能体", desc: "让 AI 自己分几步、调用工具把事做完（业内叫 Agent）" },
+      { name: "模型选型与成本", desc: "知道什么任务用哪个模型、大概花多少钱" },
+      { name: "AI 编程", desc: "用大白话让 AI 写出能跑的网页（Vibe Coding / Web Coding）" },
+    ],
+  },
+  {
+    label: "产品核心能力",
+    hint: "三条岗位样本反复出现的通用要求",
+    items: [
+      { name: "需求调研", desc: "从用户和数据里弄清真实需求" },
+      { name: "用户访谈", desc: "一对一问出对方真实怎么做的" },
+      { name: "竞品分析" },
+      { name: "PRD 撰写", desc: "把要做什么写清楚，开发能照着做" },
+      { name: "流程图与信息架构", desc: "画出流程怎么走、页面怎么组织" },
+      { name: "原型设计", desc: "画出能点的界面草图" },
+      { name: "数据分析", desc: "看数据找原因、下结论" },
+    ],
+  },
+  {
+    label: "工具与软件",
+    hint: "面试里最常被问「会不会用」的一类",
+    items: [
+      { name: "Excel / 表格处理", desc: "函数、透视表、清洗数据" },
+      { name: "Xmind 思维导图", desc: "拆结构、理清需求分支" },
+      { name: "Axure 原型" },
+      { name: "Figma", desc: "界面设计、标注交付" },
+      { name: "SQL 取数", desc: "自己写查询把数据拉出来" },
+      { name: "多维表格", desc: "飞书 / 钉钉，用来管需求、管排期" },
+      { name: "Jira / TAPD", desc: "提需求、跟进度" },
+      { name: "汇报材料", desc: "PPT 讲结论，不是念流水账" },
+    ],
+  },
+  {
+    label: "数据与实验",
+    hint: "「这个方案到底有没有用」要靠这些验证",
+    items: [
+      { name: "指标与埋点", desc: "定指标，记录用户真实行为" },
+      { name: "A/B 测试", desc: "两版对比，看哪个更好" },
+      { name: "数据看板", desc: "把关键数据做成一眼能看懂的图" },
+      { name: "用户行为分析", desc: "看用户在哪一步走掉、为什么" },
+    ],
+  },
+  {
+    label: "协作与推进",
+    hint: "把方案落地的推进能力",
+    items: [
+      { name: "跨部门协作" },
+      { name: "项目推进", desc: "拆任务、盯节点、解决卡点" },
+      { name: "复盘总结" },
+      { name: "流程优化" },
+      { name: "向上汇报", desc: "讲结论和取舍，不是汇报过程" },
+    ],
+  },
+];
+
+export function goalTopics(text: string) {
+  return [...new Set(text.split(/[、，,。；;\n]+/).map(part => part.trim()
+    .replace(/^(?:我想先学|我想学|我想要学|先学习|先学)/, "")
+    .replace(/(?:这些|这几项)$/, "").trim()).filter(Boolean))];
+}
+
 export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const goal = req.weeklyGoal?.trim();
   function arrange(items: PlanTask[]) {
@@ -453,22 +532,54 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
       const minutes = Math.min(20,goalPracticeMinutes(req.weeklyHours));
       const course = coursesForSkill(f.skill).find(c=>!req.excludedCourseIds?.includes(c.id) && c.level==="入门");
       const task = hydrateTask({id:"foundation-"+f.skill,questionId:"foundation-"+f.skill,dimension:"技能·"+f.skill,week:1,
-        courseId:course?.id ?? "practice",reason:"前置基础："+f.title+"。先完成这一步，再进入目标实践。",exercise:f.exercise,source:"local-rules"});
+        courseId:course?.id ?? "practice",reason:"前置基础："+f.skill+"。先完成这一步，再进入目标实践。",exercise:f.exercise,source:"local-rules"});
       return {...task,minutes};
     });
     const remaining = items.filter(t=>!prerequisites.some(p=>p.dimension===t.dimension && t.id.startsWith("skill_")));
-    if (!prerequisites.length) return scheduleTasks(remaining,req.weeklyHours,req.weeks);
-    // Keep later stages from filling an earlier gap ahead of their prerequisites.
-    let week=1, used=0;
-    const tasks:PlanTask[]=[], backlog:PlanTask[]=[];
-    const budget=Math.round(req.weeklyHours*60);
-    for (const task of [...prerequisites,...remaining]) {
-      if (task.minutes>budget) {backlog.push({...task,week:0,overBudget:true});continue;}
-      if (used+task.minutes>budget) {week++;used=0;}
-      if (week>req.weeks) backlog.push({...task,week:0,overBudget:true});
-      else {tasks.push({...task,week});used+=task.minutes;}
+    const tasks: PlanTask[] = [], backlog: PlanTask[] = [];
+    const seen = new Set<string>();
+    const groups = Array.from({length:req.weeks}, () => new Set<string>());
+    const minutes = groups.map(() => 0);
+    const budget = Math.round(req.weeklyHours * 60);
+    const goals = remaining.filter(t => ["weekly-goal","review-goal"].includes(t.questionId));
+    const goalNeeds = new Set(requiredFoundations(goal ?? "", []).map(f => f.skill));
+    const first = prerequisites.filter(t => goalNeeds.has(t.dimension.slice(3)));
+    const ordered = [...first,...goals,...prerequisites.filter(t => !first.includes(t)),...remaining.filter(t => !goals.includes(t))];
+    const skillWeek = new Map<string,number>();
+    for (const t of ordered) {
+      const skill = t.dimension.replace(/^技能·/, "");
+      const requested = goals.includes(t);
+      const stage = curriculum.find(s => s.skill === skill);
+      const earliest = Math.max(0,...(requested ? first.map(p=>p.dimension.slice(3)) : stage?.needs ?? []).map(n=>skillWeek.get(n) ?? 0));
+      const key = t.url || t.courseId;
+      if (t.courseId !== "practice" && seen.has(key)) continue;
+      const group = SKILL_GROUPS.find(g=>g.items.some(i=>i.name===skill))?.label ??
+        (/AI/.test(skill) ? "AI 应用能力" : "产品核心能力");
+      let w = earliest;
+      while (w < groups.length && (minutes[w]+t.minutes>budget || (!requested && groups[w].has(group)))) w++;
+      if (t.courseId !== "practice") seen.add(key);
+      skillWeek.set(skill,w);
+      if (w >= groups.length) backlog.push({...t,week:0,overBudget:true});
+      else {
+        minutes[w]+=t.minutes;
+        if (!requested) groups[w].add(group);
+        tasks.push({...t,week:w+1});
+      }
     }
     return {tasks,backlog};
+  }
+  const topics = goalTopics(goal ?? "");
+  if (topics.length > 1) {
+    const minutes = goalPracticeMinutes(req.weeklyHours);
+    const goals = topics.map((topic,i) => {
+      const course = coursesForSkill(topic).find(c=>!req.excludedCourseIds?.includes(c.id));
+      return {...hydrateTask({id:"weekly-goal-"+i,questionId:"weekly-goal",dimension:"本周自选目标 · "+topic,
+        week:1,courseId:course?.id ?? "practice",source:"local-rules",
+        reason:course ? "按你点名的主题匹配："+topic : "暂未找到已核实的"+topic+"课程。",
+        exercise:"围绕「"+topic+"」做一个小样例，记录结果。"}),
+        minutes:Math.max(1,Math.floor(minutes/topics.length)+(i<minutes%topics.length?1:0))};
+    });
+    return arrange([...goals,...tasks]);
   }
   if (req.reviewContext && goal) {
     const matches = coursesForSkill(goal).filter(c => !req.excludedCourseIds?.includes(c.id));
