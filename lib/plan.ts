@@ -113,6 +113,8 @@ export interface SkillPreference {
 
 /** 计划生成请求（前端 → 服务端） */
 export interface PlanRequest {
+  workBackground?: {choices:{question:string;selected:string[]}[];summary?:string};
+  foundationAnswers?: Record<string,string>;
   reviewContext?: { goal:string; preference:string; judgement:string; evidence:string };
   excludedCourseIds?: string[];
   weeklyHours: number;
@@ -356,7 +358,8 @@ export function goalSummaryText(tasks: PlanTask[], backlog: PlanTask[], goalText
   // 周复盘确认的目标走 review-goal，普通自选目标走 weekly-goal，两者都要统计
   const isGoal = (x: PlanTask) => x.questionId === "weekly-goal" || x.questionId === "review-goal";
   const t = tasks.find(isGoal) ?? backlog.find(isGoal);
-  if (!t) return `你的自选目标「${goal}」暂时放不进当前时间预算，已放进待安排清单。`;
+  if (!t || !tasks.includes(t)) return `你的自选目标「${goal}」暂时放不进当前时间预算，已放进待安排清单。`;
+  if (t.week > 1) return `自选目标「${goal}」已排在第 ${t.week} 周，预计 ${t.minutes} 分钟。`;
   if (t.courseId !== "practice") {
     return `已为你的自选目标「${goal}」找到已核实课程，本周先投入 ${t.minutes} 分钟。`;
   }
@@ -379,8 +382,94 @@ export function sanitizePlanSummary(raw: string | undefined | null, dimensions: 
 }
 
 /** 把用户主动选择的目标安排在第一周，并从同一份时间预算中扣除。 */
+type Stage = { skill:string; needs:string[]; names:string[]; exercise:string };
+const curriculum: Stage[] = [
+  {"skill": "AI 工具应用", "needs": [], "names": [], "exercise": "用同一段文字试两种提问，比较输出。"},
+  {"skill": "AI 场景判断", "needs": ["AI 工具应用"], "names": [], "exercise": "区分固定规则计算和开放文本归纳。"},
+  {"skill": "提示词编写", "needs": ["AI 工具应用"], "names": ["提示词"], "exercise": "把任务、输入和输出要求写清楚。"},
+  {"skill": "AI 输出核查", "needs": ["AI 工具应用"], "names": [], "exercise": "用原文逐条检查回答。"},
+  {"skill": "效果评测与评测集", "needs": ["AI 输出核查"], "names": ["评测集"], "exercise": "用同一批样例比较两版回答。"},
+  {"skill": "知识库问答", "needs": ["AI 输出核查"], "names": ["RAG", "检索增强"], "exercise": "先找支持答案的原文，再生成回答。"},
+  {"skill": "AI 智能体", "needs": ["AI 工具应用"], "names": ["Agent"], "exercise": "区分聊天建议和实际工具执行记录。"},
+  {"skill": "模型选型与成本", "needs": ["AI 场景判断", "效果评测与评测集"], "names": ["模型选型"], "exercise": "在同一批任务上比较质量和成本。"},
+  {"skill": "AI 编程", "needs": ["AI 智能体"], "names": ["Vibe Coding", "Web Coding", "Vibecoding", "Codex", "Cursor", "氛围编程"], "exercise": "交给智能体一个小改动并检查文件。"},
+  {"skill": "需求调研", "needs": [], "names": [], "exercise": "从真实经历中写清谁在何时遇到什么困难。"},
+  {"skill": "用户访谈", "needs": ["需求调研"], "names": [], "exercise": "用开放问题询问最近一次实际经历。"},
+  {"skill": "竞品分析", "needs": ["需求调研"], "names": [], "exercise": "用同一个用户任务比较两种产品。"},
+  {"skill": "PRD 撰写", "needs": ["需求调研"], "names": ["PRD", "需求文档"], "exercise": "为一条需求写出可检查的验收条件。"},
+  {"skill": "流程图与信息架构", "needs": ["需求调研"], "names": ["流程图", "信息架构"], "exercise": "画出用户从入口到完成任务的关键步骤。"},
+  {"skill": "原型设计", "needs": ["流程图与信息架构"], "names": ["交互原型"], "exercise": "用可点击草图演示一条完整流程。"},
+  {"skill": "数据分析", "needs": ["Excel / 表格处理"], "names": [], "exercise": "按统一口径比较两组数据并解释差异。"},
+  {"skill": "Excel / 表格处理", "needs": [], "names": ["Excel", "表格处理"], "exercise": "区分每行记录和每列字段。"},
+  {"skill": "Xmind 思维导图", "needs": [], "names": ["Xmind", "思维导图"], "exercise": "把问题分成主题和子问题。"},
+  {"skill": "Axure 原型", "needs": ["流程图与信息架构"], "names": ["Axure"], "exercise": "连接两个原型页面并验证跳转。"},
+  {"skill": "Figma", "needs": ["流程图与信息架构"], "names": [], "exercise": "用两个画面表达操作前后的状态。"},
+  {"skill": "SQL 取数", "needs": ["Excel / 表格处理"], "names": ["SQL"], "exercise": "用筛选条件从表里取出所需记录。"},
+  {"skill": "多维表格", "needs": ["Excel / 表格处理"], "names": [], "exercise": "用关联字段连接任务和负责人。"},
+  {"skill": "Jira / TAPD", "needs": ["项目推进"], "names": ["Jira", "TAPD"], "exercise": "把任务拆成可跟踪的工单。"},
+  {"skill": "汇报材料", "needs": ["向上汇报"], "names": ["PPT"], "exercise": "把结论、依据和需要的决定放在一页。"},
+  {"skill": "指标与埋点", "needs": [], "names": [], "exercise": "说清一次完成事件的触发条件与统计口径。"},
+  {"skill": "A/B 测试", "needs": ["指标与埋点", "数据分析"], "names": ["AB测试", "A/B测试"], "exercise": "比较两组同口径指标并说明分组办法。"},
+  {"skill": "数据看板", "needs": ["指标与埋点", "数据分析"], "names": [], "exercise": "为一个决策选择指标并展示趋势。"},
+  {"skill": "用户行为分析", "needs": ["指标与埋点", "数据分析"], "names": [], "exercise": "用行为记录找出流失发生在哪一步。"},
+  {"skill": "跨部门协作", "needs": [], "names": [], "exercise": "确认各方目标、责任人和交付物。"},
+  {"skill": "项目推进", "needs": ["跨部门协作"], "names": [], "exercise": "拆任务，明确依赖、负责人和期限。"},
+  {"skill": "复盘总结", "needs": ["项目推进"], "names": [], "exercise": "对照目标和实际结果找出偏差。"},
+  {"skill": "流程优化", "needs": ["复盘总结"], "names": [], "exercise": "围绕一次重复卡点修改流程并验证。"},
+  {"skill": "向上汇报", "needs": ["跨部门协作"], "names": [], "exercise": "用结论和依据提出需要主管决定的事项。"},
+ ];
+const normalizeGoal = (text:string) => text.toLowerCase().replace(/\s+/g,"");
+function targetsFor(goal:string, skills:SkillPreference[]) {
+  const text=normalizeGoal(goal);
+  return curriculum.filter(stage => [stage.skill,...stage.names].some(n=>text.includes(normalizeGoal(n))) ||
+    skills.some(s=>s.name===stage.skill && s.familiarity && s.familiarity!=="熟悉"));
+}
+
+export function requiredFoundations(goal:string, skills:SkillPreference[]=[]) {
+  const ordered = new Set<Stage>();
+  function visit(stage:Stage) {
+    for (const name of stage.needs) {
+      const parent=curriculum.find(s=>s.skill===name)!;
+      if (ordered.has(parent) || skills.some(s=>s.name===name && s.familiarity==="熟悉")) continue;
+      visit(parent);
+      ordered.add(parent);
+    }
+  }
+  targetsFor(goal,skills).forEach(visit);
+  return [...ordered].map(stage => {
+    const correct=stage.exercise;
+    const distractor=curriculum[(curriculum.indexOf(stage)+5)%curriculum.length].exercise;
+    return {skill:stage.skill,title:"前置基础："+stage.skill,exercise:correct,
+      question:"要练习「"+stage.skill+"」，哪一种做法更合适？",correct,
+      options:curriculum.indexOf(stage)%2 ? [correct,distractor] : [distractor,correct]};
+  });
+}
+
 export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const goal = req.weeklyGoal?.trim();
+  function arrange(items: PlanTask[]) {
+    const basics = requiredFoundations(goal ?? "",req.skills).filter(f=>req.foundationAnswers?.[f.skill] !== f.correct);
+    const prerequisites = basics.map(f=>{
+      const minutes = Math.min(20,goalPracticeMinutes(req.weeklyHours));
+      const course = coursesForSkill(f.skill).find(c=>!req.excludedCourseIds?.includes(c.id) && c.level==="入门");
+      const task = hydrateTask({id:"foundation-"+f.skill,questionId:"foundation-"+f.skill,dimension:"技能·"+f.skill,week:1,
+        courseId:course?.id ?? "practice",reason:"前置基础："+f.title+"。先完成这一步，再进入目标实践。",exercise:f.exercise,source:"local-rules"});
+      return {...task,minutes};
+    });
+    const remaining = items.filter(t=>!prerequisites.some(p=>p.dimension===t.dimension && t.id.startsWith("skill_")));
+    if (!prerequisites.length) return scheduleTasks(remaining,req.weeklyHours,req.weeks);
+    // Keep later stages from filling an earlier gap ahead of their prerequisites.
+    let week=1, used=0;
+    const tasks:PlanTask[]=[], backlog:PlanTask[]=[];
+    const budget=Math.round(req.weeklyHours*60);
+    for (const task of [...prerequisites,...remaining]) {
+      if (task.minutes>budget) {backlog.push({...task,week:0,overBudget:true});continue;}
+      if (used+task.minutes>budget) {week++;used=0;}
+      if (week>req.weeks) backlog.push({...task,week:0,overBudget:true});
+      else {tasks.push({...task,week});used+=task.minutes;}
+    }
+    return {tasks,backlog};
+  }
   if (req.reviewContext && goal) {
     const matches = coursesForSkill(goal).filter(c => !req.excludedCourseIds?.includes(c.id));
     const course = matches[0];
@@ -388,10 +477,10 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
       const followup = hydrateTask({id:"review-goal", questionId:"review-goal", dimension:"技能·"+(course.skills[0] ?? goal),
         week:1, courseId:course.id, reason:"根据周复盘中确认的目标："+goal, exercise:"完成一个小样例，保存可核对的作品。", source:"local-rules"});
       followup.minutes = goalPracticeMinutes(req.weeklyHours);
-      return scheduleTasks([followup,...tasks.filter(t => t.courseId !== course.id)],req.weeklyHours,req.weeks);
+      return arrange([followup,...tasks.filter(t => t.courseId !== course.id)]);
     }
   }
-  if (!goal) return scheduleTasks(tasks, req.weeklyHours, req.weeks);
+  if (!goal) return arrange(tasks);
 
   // 自选目标优先绑定一门已核实课程：课程库按技能标签挂课，陌生目标由服务端实时检索注册。
   // 名称 / 链接 / UP主 / 章节一律由 hydrateTask 从课程库还原，这里绝不编造。
@@ -413,7 +502,7 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
       minutes,
     };
     // 同一门课不重复出现在整份计划里
-    return scheduleTasks([goalTask, ...tasks.filter((t) => t.courseId !== course.id)], req.weeklyHours, req.weeks);
+    return arrange([goalTask, ...tasks.filter((t) => t.courseId !== course.id)]);
   }
 
   const exercises: [RegExp, string][] = [
@@ -433,7 +522,7 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
     }),
     minutes: goalPracticeMinutes(req.weeklyHours),
   };
-  return scheduleTasks([practice, ...tasks], req.weeklyHours, req.weeks);
+  return arrange([practice, ...tasks]);
 }
 
 /** 本地生成计划：按差距优先级挑维度，每维一门课，预算内分配周次 */

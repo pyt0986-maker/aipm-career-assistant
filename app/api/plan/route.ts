@@ -120,6 +120,7 @@ export async function POST(req: NextRequest) {
   }
 
   const userPrompt = [
+    ...(body.workBackground ? ["用户自述的上一份工作背景，仅用于选择贴近经历的练习场景，不能据此判定熟练度。",JSON.stringify(body.workBackground).slice(0,2000)] : []),
     `每周可用时长：${weeklyHours} 小时；计划周期：${weeks} 周。`,
     "",
     ...(goalText ? ["用户提交的本周学习意愿：" + JSON.stringify(goalText), `程序已为这个目标单独安排：${goalCourse ? `绑定已核实课程《${goalCourse.title}》（ID=${goalCourse.id}）` : "自主练习"}。这是程序事实，不要在 summary 里改写，也不要在 choices 里为该目标输出课程。你收到的课程清单只列诊断维度课，不含技能课与自选目标绑定的课，不要据此推断「没有对口课」。`, "本周最多投入 30 分钟。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
