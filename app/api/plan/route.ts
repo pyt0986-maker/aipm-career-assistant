@@ -131,7 +131,7 @@ export async function POST(req: NextRequest) {
         `- ${r.questionId} ${r.dimension}：${r.status}。差距：${r.gap}。下一步练习：${r.nextExercise}`
     ),
     ...(body.skills?.length
-      ? ["", "【用户技能熟悉度】", "- 明确选择「没接触过」：最多安排上手练习", "- 标了「不确定」或「一般」：安排一次练习", "- 标了「熟悉」：不重复安排", "- 每项后面的「例子」是用户做过的事，选课理由与总体说明可引用它，让建议贴合实际；但练习时长仍严格按上面的熟悉度分层，例子不改变优先级。", ...body.skills.map((s) => `- ${s.name}：${s.familiarity ?? "没点标签"}${s.example?.trim() ? `；例子：${s.example.trim().slice(0, 120)}` : ""}`), "注意：技能练习任务由程序单独生成，不要在 choices 里为技能输出课程。"]
+      ? ["", "【用户技能熟悉度】", "- 标了「不确定」：最多安排上手练习", "- 标了「一般」：安排一次练习", "- 标了「熟悉」：不重复安排", "- 每项后面的「例子」是用户做过的事，选课理由与总体说明可引用它，让建议贴合实际；但练习时长仍严格按上面的熟悉度分层，例子不改变优先级。", ...body.skills.map((s) => `- ${s.name}：${s.familiarity ?? "没点标签"}${s.example?.trim() ? `；例子：${s.example.trim().slice(0, 120)}` : ""}`), "注意：技能练习任务由程序单独生成，不要在 choices 里为技能输出课程。"]
       : []),
     ...(corrections?.length ? ["", "【用户对自己情况的补充】", ...corrections.map((c) => `- ${c}`)] : []),
     "",
@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
   // 「找到课还是练习」是程序算出来的事实，和本地路径一样由程序追加，不让模型替我们声称
   const goalLead = goalSummaryText(tasks, backlog, body.weeklyGoal);
   const skillLead = skillTasks.length
-    ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
+    ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（不确定的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
     : "";
 
   return NextResponse.json({

@@ -914,7 +914,7 @@ export default function Home() {
                     <button className="skill-row-remove" onClick={() => toggleSkill(s.name)} aria-label="移除">×</button>
                   </div>
                   <div className="fam-group">
-                    {(["熟悉", "一般", "不确定", "没接触过"] as Familiarity[]).map((f) => (
+                    {(["熟悉", "一般", "不确定"] as Familiarity[]).map((f) => (
                       <button
                         key={f}
                         type="button"
@@ -1305,7 +1305,7 @@ export default function Home() {
                   <div className="task-card" key={task.id}>
                     <div className="task-head">
                       <span className="task-dim">{task.dimension}</span>
-                      <span className="task-len">{task.minutes} 分钟 · {task.level}</span>
+                      <span className="task-len">预计 {task.minutes} 分钟 · {task.level}</span>
                     </div>
                     <div className="task-reason">{task.reason}</div>
 
@@ -1335,6 +1335,7 @@ export default function Home() {
                       <div className="task-exercise">看完动手做（约 {taskTime(task).practice} 分钟）：{task.exercise}</div>
                     )}
 
+                    {task.timing?.courseId === task.courseId && <details><summary>时间怎么估的？</summary>{task.timing.basis}</details>}
                     {task.feedbackCount > 0 && (
                       <div className="task-adjusted">已按你的反馈调整 {task.feedbackCount} 次</div>
                     )}

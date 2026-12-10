@@ -15,7 +15,7 @@ import { readPlanVersions, recordPlan, type PlanVersions } from "./plan";
 import { getCloud } from "./cloud";
 import type { LearningPlan } from "./plan";
 
-export type Familiarity = "熟悉" | "一般" | "不确定" | "没接触过";
+export type Familiarity = "熟悉" | "一般" | "不确定";
 
 export interface SkillItem {
   id: string;

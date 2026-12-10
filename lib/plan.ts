@@ -36,6 +36,7 @@ export interface PlanTask {
   verifiedChapter: string;
   verifiedAt: string;
   minutes: number;
+  timing?: { courseId: string; watch: number; basis: string };
   level: "入门" | "进阶" | "练习";
   pace: "紧凑" | "平缓" | "自主";
   /** AI 或本地规则给出的推荐理由 */
@@ -102,7 +103,7 @@ export function recordPlan(previous: PlanVersions, plan: LearningPlan): PlanVers
 }
 
 /** 技能的熟悉程度；null = 用户没有勾选这项技能（待确认） */
-export type SkillFamiliarity = "熟悉" | "一般" | "不确定" | "没接触过";
+export type SkillFamiliarity = "熟悉" | "一般" | "不确定";
 export interface SkillPreference {
   name: string;
   familiarity: SkillFamiliarity | null;
@@ -241,8 +242,37 @@ export function validateCourseChoice(
 
 /** 用课程 ID 还原真实字段——渲染唯一的课程信息来源 */
 export function taskTime(task: PlanTask) {
-  const watch = task.courseId === "practice" ? 0 : Math.min(15, Math.floor(task.minutes / 2));
+  const linked = task.timing?.courseId === task.courseId ? task.timing : undefined;
+  const watch = task.courseId === "practice" ? 0 : Math.min(task.minutes, linked?.watch ?? Math.floor(task.minutes / 2));
   return { watch, practice: task.minutes - watch };
+}
+
+function estimateTask(task: PlanTask, request: PlanRequest, limit: number): PlanTask {
+  const course = getCourse(task.courseId);
+  const intro = task.level === "进阶" ? 25 : 15;
+  const duration = course?.episodeCount === 1 ? course.minutes : undefined;
+  const plannedWatch = task.courseId === "practice" ? 0 : Math.min(duration ?? intro, task.level === "进阶" ? 35 : 25);
+  const exercise = task.exercise;
+  let practice = 20;
+  let activity = "完成一个上手练习";
+  if (/三张测试卡|三条模拟访谈|三个有参考答案|评测集|可点击|原型页面/.test(exercise)) {
+    practice = 50;
+    activity = "制作并检验一组样例或原型";
+  } else if (/修改前后|两版|修订稿|演示|三栏/.test(exercise)) {
+    practice = 35;
+    activity = "演示、整理材料或比较两版产出";
+  } else if (/核对|标出|验证/.test(exercise)) {
+    practice = 25;
+    activity = "逐项核对并记录依据";
+  }
+  const beginner = request.skills?.some(s=>task.dimension.includes(s.name) && s.familiarity==="不确定");
+  if (beginner) practice += 10;
+  const minutes = Math.min(plannedWatch + practice,limit);
+  const watch = Math.round(minutes * plannedWatch / (plannedWatch + practice));
+  const viewing = plannedWatch ? (duration ? "参考单集时长 "+duration+" 分钟" : "章节时长待核实，按难度预留观看时间") : "自主练习";
+  const basis = viewing+"；实操按「"+activity+"」估算"+(beginner?"，含首次上手时间":"")+
+    (minutes < plannedWatch + practice ? "。本次按可用时间分段，未完成可接着做" : "");
+  return {...task,minutes,timing:{courseId:task.courseId,watch,basis}};
 }
 
 export function hydrateTask(
@@ -285,8 +315,8 @@ export function hydrateTask(
 /**
  * 按技能熟悉度生成技能练习任务。
  *
- * 规则（用户明确要求）：明确选择没接触过→练最多；「一般」次之；「熟悉」最少（不重复安排）。
- * 用「时长 + 名额」两个维度同时体现强弱：未接触 30 分钟/项且名额最多，熟悉不单独排。
+ * 规则（用户明确要求）：标「不确定」→练最多；「一般」次之；「熟悉」不重复安排。
+ * 用「时长 + 名额」两个维度同时体现强弱：不确定 30 分钟/项且名额最多，熟悉不单独排。
  *
  * 每项技能绑一门「已核实的对口课程」：课程库按 SKILL_GROUPS 标签挂课，
  * 用户补充的自定义技能由服务端实时搜索并核实后注册。课程 ID 只来自课程库，
@@ -298,13 +328,13 @@ export function buildSkillTasks(
   skills: SkillPreference[] = [], excluded: string[] = []
 ): { tasks: PlanTask[]; omitted: number } {
   const rank = (f: SkillFamiliarity | null) =>
-    f === "没接触过" ? 0 : f === "不确定" ? 1 : f === "一般" ? 2 : 3;
-  const CAP = [4, 3, 2, 0];      // 未接触 / 不确定 / 一般 / 熟悉 的名额
-  const MINUTES = [30, 25, 20, 0];
-  const LABEL = ["还没接触过", "标了「不确定」", "标了「一般」", "标了「熟悉」"];
+    f === "不确定" ? 0 : f === "一般" ? 1 : 2;   // 不确定最弱，熟悉最强
+  const CAP = [4, 2, 0];         // 不确定 / 一般 / 熟悉 的名额
+  const MINUTES = [30, 20, 0];
+  const LABEL = ["标了「不确定」", "标了「一般」", "标了「熟悉」"];
 
   const sorted = [...skills].sort((a, b) => rank(a.familiarity) - rank(b.familiarity));
-  const used = [0, 0, 0, 0];
+  const used = [0, 0, 0];
   const usedCourses = new Set<string>();
   const tasks: PlanTask[] = [];
   let omitted = 0;
@@ -313,7 +343,7 @@ export function buildSkillTasks(
     const name = s.name?.trim();
     if (!name || s.familiarity == null) continue;
     const r = rank(s.familiarity);
-    if (r === 3 || used[r] >= CAP[r] || tasks.length >= 6) {
+    if (r === 2 || used[r] >= CAP[r] || tasks.length >= 6) {
       omitted++;
       continue;
     }
@@ -324,10 +354,7 @@ export function buildSkillTasks(
     const course = candidates.find((c) => !usedCourses.has(c.id)) ?? candidates[0];
     if (course) usedCourses.add(course.id);
     const minutes = MINUTES[r];
-    const full = course?.minutes;
-    const courseNote = course
-      ? `本周先投入 ${minutes} 分钟${full && full > minutes ? `（课程全片约 ${full} 分钟，可分几次看）` : ""}，从 P1「${course.verifiedChapter}」开始。`
-      : `本周投入 ${minutes} 分钟做一件真实的小事。`;
+    const courseNote = course ? "从「"+course.verifiedChapter+"」开始。" : "用自己的一个真实案例练习。";
 
     tasks.push({
       ...hydrateTask({
@@ -337,7 +364,7 @@ export function buildSkillTasks(
         week: 1,
         courseId: course?.id ?? "practice",
         source: "local-rules",
-        reason: `你在这项技能上${LABEL[r]}，所以安排了${r === 0 ? "最多" : "一次"}上手练习${r === 0 ? "——没接触过的先补" : ""}。${courseNote}`,
+        reason: `你在这项技能上${LABEL[r]}，所以安排了${r === 0 ? "最多" : "一次"}上手练习${r === 0 ? "——先补不确定的" : ""}。${courseNote}`,
         exercise: course
           ? `照着《${course.title}》的 P1 做一遍，再用「${name}」完成一件自己手头的小事，记下卡在哪一步。`
           : `用「${name}」做一件你手头真实的小事：写下具体步骤、用到了什么、卡在哪里。`,
@@ -607,6 +634,7 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
       }
       const skill = t.dimension.replace(/^技能·/, "");
       const requested = goals.includes(candidate);
+      t = estimateTask(t,req,requested ? candidate.minutes : budget);
       const stage = curriculum.find(s => s.skill === skill);
       const earliest = Math.max(0,...(requested ? first.map(p=>p.dimension.slice(3)) : stage?.needs ?? []).map(n=>skillWeek.get(n) ?? 0));
       const key = t.url || t.courseId;
@@ -723,7 +751,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
     });
   });
 
-  // 技能练习与诊断课程一起排期：没接触 / 一般 / 不确定的技能优先补，熟悉的暂不重复安排
+  // 技能练习与诊断课程一起排期：不确定 / 一般的技能优先补，熟悉的暂不重复安排
   const { tasks: skillTasks, omitted: omittedSkills } = buildSkillTasks(req.skills, req.excludedCourseIds);
   const allTasks = [...skillTasks, ...tasks];
   // 与 AI 路径共用同一套排期，避免两条路径算出不同的周次
@@ -734,7 +762,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   // 「自选目标到底排了课还是练习」「技能怎么安排」都是程序算出来的事实，不能交给模型写摘要
   const goalLead = goalSummaryText(schedule.tasks, schedule.backlog, goalText);
   const skillLead = skillTasks.length
-    ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
+    ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（不确定的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
     : "";
   const noteLead = req.planNote?.trim()
     ? "已记录你对整份计划的意见；本版由本地规则生成，未据此调整。"

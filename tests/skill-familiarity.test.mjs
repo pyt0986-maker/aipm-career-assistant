@@ -23,17 +23,17 @@ const plan = load("lib/plan.ts", { "./courses": courses, "./assess": {} });
 
 const S = (name, familiarity) => ({ name, familiarity });
 
-test("明确选择未接触的技能安排最多，熟悉的技能不安排", () => {
+test("明确标了不确定的技能安排最多，熟悉的技能不安排", () => {
   const skills = [
-    S("Excel", "没接触过"),
-    S("Figma", "没接触过"),
+    S("Excel", "不确定"),
+    S("Figma", "不确定"),
     S("SQL", "熟悉"),
     S("AI 工具应用", "熟悉"),
   ];
   const { tasks, omitted } = plan.buildSkillTasks(skills);
-  assert.equal(tasks.length, 2, "只有两项没接触的技能被安排");
+  assert.equal(tasks.length, 2, "只有两项不确定的技能被安排");
   assert.equal(omitted, 2, "两项熟悉的技能被跳过");
-  assert.ok(tasks.every((t) => t.minutes === 30), "未接触的技能每项 30 分钟（最多）");
+  assert.ok(tasks.every((t) => t.minutes === 30), "不确定的技能每项 30 分钟（最多）");
   assert.ok(
     tasks.every((t) => t.courseId === "practice" || courses.isKnownCourse(t.courseId)),
     "技能任务只绑课程库里已核实的课程，绝不编造"
@@ -45,24 +45,23 @@ test("明确选择未接触的技能安排最多，熟悉的技能不安排", ()
   assert.ok(tasks.every((t) => t.dimension.startsWith("技能·")), "任务维度标明是技能");
 });
 
-test("熟悉度分层：未接触 > 不确定 > 一般 > 熟悉（时长递减）", () => {
+test("熟悉度分层：不确定 > 一般 > 熟悉（时长递减）", () => {
   const skills = [
-    S("未接触A", "没接触过"),
-    S("未接触B", "没接触过"),
     S("不确定A", "不确定"),
+    S("不确定B", "不确定"),
     S("一般A", "一般"),
     S("熟悉A", "熟悉"),
   ];
   const { tasks } = plan.buildSkillTasks(skills);
-  assert.equal(tasks.length, 4, "熟悉的那个不安排，其余四项都安排");
-  assert.deepEqual(tasks.map((t) => t.minutes), [30, 30, 25, 20], "时长按熟悉度递减");
-  // 排序：未接触排在最前
-  assert.ok(tasks[0].dimension.includes("未接触"), "未接触的技能排在计划最前");
-  assert.ok(tasks[3].dimension.includes("一般A"), "一般的排在最后");
+  assert.equal(tasks.length, 3, "熟悉的那个不安排，其余三项都安排");
+  assert.deepEqual(tasks.map((t) => t.minutes), [30, 30, 20], "时长按熟悉度递减");
+  // 排序：不确定排在最前
+  assert.ok(tasks[0].dimension.includes("不确定"), "不确定的技能排在计划最前");
+  assert.ok(tasks[2].dimension.includes("一般A"), "一般的排在最后");
 });
 
 test("技能任务数量有上限，不会把几十项技能全塞进计划", () => {
-  const skills = Array.from({ length: 30 }, (_, i) => S(`技能${i}`, "没接触过"));
+  const skills = Array.from({ length: 30 }, (_, i) => S(`技能${i}`, "不确定"));
   const { tasks, omitted } = plan.buildSkillTasks(skills);
   assert.ok(tasks.length <= 6, `技能任务最多 6 项，实际 ${tasks.length}`);
   assert.equal(tasks.length + omitted, 30, "没排入的都计入 omitted，摘要会如实说明");
@@ -76,7 +75,7 @@ test("本地计划把技能练习和诊断课程一起排期，且技能任务�
       { questionId: "q1", dimension: "理解需求", status: "部分表现", gap: "x", nextExercise: "y" },
       { questionId: "q2", dimension: "判断优先级", status: "已表现", gap: "x", nextExercise: "y" },
     ],
-    skills: [S("Excel", "没接触过"), S("Figma", "熟悉")],
+    skills: [S("Excel", "不确定"), S("Figma", "熟悉")],
   };
   const p = plan.buildLocalPlan(req);
   assert.ok(p.tasks.length >= 2, "既有诊断任务也有技能任务");
@@ -143,7 +142,7 @@ test("实时核实后注册的课程能被自定义技能任务绑定", () => {
   }]);
   assert.ok(courses.isKnownCourse("live_BV1TEST00001"), "注册后 ID 可查");
   assert.equal(courses.coursesForSkill("自研数据平台").length, 1);
-  const { tasks } = plan.buildSkillTasks([{ name: "自研数据平台", familiarity: "没接触过" }]);
+  const { tasks } = plan.buildSkillTasks([{ name: "自研数据平台", familiarity: "不确定" }]);
   assert.equal(tasks[0].courseId, "live_BV1TEST00001", "自定义技能绑到实时核实过的课程");
   assert.equal(tasks[0].title, "测试课程", "标题由课程库还原，不信任前端");
 });
