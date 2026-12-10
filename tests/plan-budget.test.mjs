@@ -88,21 +88,31 @@ test("自选目标占用第一周预算，不改变诊断，留空时按原计�
   const normal = plan.buildLocalPlan(req);
   assert.deepEqual(plan.buildLocalPlan({ ...req, weeklyGoal: "  " }).tasks, normal.tasks);
   const withGoal = plan.buildLocalPlan({ ...req, weeklyGoal: " 写 PRD " });
-  assert.equal(withGoal.tasks[0].reason, "写 PRD");
-  assert.equal(withGoal.tasks[0].week, 1);
-  assert.match(withGoal.tasks[0].exercise, /用户反馈/);
+  const goal = withGoal.tasks.find((t) => t.id === "weekly-goal");
+  assert.ok(goal, "自选目标任务应存在");
+  assert.ok(goal.reason.includes("写 PRD"), "理由要引用用户填的目标原文");
+  assert.equal(goal.week, 1);
+  assert.ok(goal.minutes <= 30, "自选目标最多占 30 分钟");
+  // 现在优先绑定已核实课程；无论排课还是自主练习，字段都必须由程序还原
+  if (goal.courseId !== "practice") {
+    assert.match(goal.url, /bilibili\.com\/video\/BV/);
+    assert.ok(goal.verifiedChapter && goal.verifiedAt, "课程字段来自已核实课程库");
+  } else {
+    assert.match(goal.exercise, /用户反馈/);
+  }
   assert.ok(withGoal.tasks.reduce((sum, t) => sum + t.minutes, 0) <= 60);
   assert.equal(results[0].status, "已表现");
-  assert.match(withGoal.summary, /自选目标/, "摘要要由程序说明已预留练习，不能让模型声称");
+  assert.match(withGoal.summary, /自选目标/, "摘要要由程序说明，不能让模型声称");
 });
 
-test("预算不足 30 分钟时，自选目标练习缩短到预算内而不是被丢进候补", () => {
+test("预算不足 30 分钟时，自选目标缩短到预算内而不是被丢进候补", () => {
   const results = [{ questionId: "q3", dimension: "写清方案", status: "已表现", gap: "", nextExercise: "练习" }];
   const p = plan.buildLocalPlan({ weeklyHours: 0.25, weeks: 1, weeklyGoal: "写 PRD", results });
 
   assert.ok(p.tasks.some((t) => t.id === "weekly-goal"), "自选目标不能消失");
   assert.ok(p.tasks.reduce((sum, t) => sum + t.minutes, 0) <= 15, "不能超过 15 分钟预算");
-  assert.match(p.summary, /预留 15 分钟/, "摘要里的分钟数要与实际排期一致");
+  const goal = p.tasks.find((t) => t.id === "weekly-goal");
+  assert.ok(p.summary.includes(`${goal.minutes} 分钟`), "摘要里的分钟数要与实际排期一致");
 });
 
 test("确认 A 后生成草稿 B，刷新仍保留 A，确认 B 后才替换", () => {

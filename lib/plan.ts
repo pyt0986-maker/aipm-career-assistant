@@ -62,9 +62,18 @@ export interface PlanFeedbackRecord {
   createdAt: string;
 }
 
+/** 用户对整份计划提的意见（不是单门课的意见），原文保留，可回看 */
+export interface PlanNote {
+  id: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface LearningPlan {
   confirmedAt?: string;
   reviews?: WeeklyReview[];
+  /** 针对整份计划的整体意见历史；单门课的意见在 feedbacks 里 */
+  planNotes?: PlanNote[];
   id: string;
   createdAt: string;
   weeklyHours: number;
@@ -116,6 +125,8 @@ export interface PlanRequest {
   skills?: SkillPreference[];
   /** 前端实时搜到的自定义技能课程（只传 bvid，服务端会重新核实，不信任前端字段） */
   extraCourses?: { bvid: string; skill: string }[];
+  /** 用户对上一版「整份计划」的整体意见；只用于 AI 选课决策，原文由前端保留 */
+  planNote?: string;
 }
 
 /** 换课请求（前端 → 服务端） */
@@ -156,7 +167,16 @@ export function parseFeedback(text: string): SwapPreference {
 
 /** 本地换课：在同维度候选里按反馈挑一门，挑不出就转自主练习 */
 export function swapCandidates(task: PlanTask, history: string[]) {
-  const list = task.dimension.startsWith("技能·") ? coursesForSkill(task.dimension.slice(3)) : coursesForDimension(task.questionId);
+  let list: Course[];
+  if (task.questionId === "weekly-goal") {
+    // 自选目标任务的 dimension 形如「本周自选目标 · excel」
+    const goal = task.dimension.split("·").slice(1).join("·").trim() || task.reason;
+    list = coursesForSkill(goal);
+  } else if (task.dimension.startsWith("技能·")) {
+    list = coursesForSkill(task.dimension.slice(3));
+  } else {
+    list = coursesForDimension(task.questionId);
+  }
   return list.filter(c => c.id !== task.courseId && !history.includes(c.id));
 }
 
@@ -326,6 +346,23 @@ export function goalPracticeMinutes(weeklyHours: number): number {
   return Math.min(30, Math.max(1, Math.round(weeklyHours * 60)));
 }
 
+/**
+ * 程序算出来的事实：自选目标最终排的是「已核实课程」还是「自主练习」。
+ * 摘要不能交给模型声称，否则会出现「推荐了课却写预留练习」这种对不上的表述。
+ */
+export function goalSummaryText(tasks: PlanTask[], backlog: PlanTask[], goalText?: string): string {
+  const goal = goalText?.trim();
+  if (!goal) return "";
+  // 周复盘确认的目标走 review-goal，普通自选目标走 weekly-goal，两者都要统计
+  const isGoal = (x: PlanTask) => x.questionId === "weekly-goal" || x.questionId === "review-goal";
+  const t = tasks.find(isGoal) ?? backlog.find(isGoal);
+  if (!t) return `你的自选目标「${goal}」暂时放不进当前时间预算，已放进待安排清单。`;
+  if (t.courseId !== "practice") {
+    return `已为你的自选目标「${goal}」找到已核实课程，本周先投入 ${t.minutes} 分钟。`;
+  }
+  return `已为你的自选目标预留 ${t.minutes} 分钟练习；暂时没找到已核实的对口课程，先安排自主练习。`;
+}
+
 /** 把用户主动选择的目标安排在第一周，并从同一份时间预算中扣除。 */
 export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const goal = req.weeklyGoal?.trim();
@@ -340,6 +377,29 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
     }
   }
   if (!goal) return scheduleTasks(tasks, req.weeklyHours, req.weeks);
+
+  // 自选目标优先绑定一门已核实课程：课程库按技能标签挂课，陌生目标由服务端实时检索注册。
+  // 名称 / 链接 / UP主 / 章节一律由 hydrateTask 从课程库还原，这里绝不编造。
+  const matches = coursesForSkill(goal).filter((c) => !req.excludedCourseIds?.includes(c.id));
+  const course = matches.find((c) => !tasks.some((t) => t.courseId === c.id)) ?? matches[0];
+  if (course) {
+    const minutes = goalPracticeMinutes(req.weeklyHours);
+    const goalTask: PlanTask = {
+      ...hydrateTask({
+        id: "weekly-goal",
+        questionId: "weekly-goal",
+        dimension: `本周自选目标 · ${goal}`,
+        week: 1,
+        courseId: course.id,
+        source: "local-rules" as PlanSource,
+        reason: `你想学「${goal}」，这门课按该技能标签检索并核实。${course.matchBasis}`.slice(0, 300),
+        exercise: `照着《${course.title}》的起始章节做一遍，再用「${goal}」完成一件自己手头的小事，记下卡在哪一步。`,
+      }),
+      minutes,
+    };
+    // 同一门课不重复出现在整份计划里
+    return scheduleTasks([goalTask, ...tasks.filter((t) => t.courseId !== course.id)], req.weeklyHours, req.weeks);
+  }
 
   const exercises: [RegExp, string][] = [
     [/产品需求文档|需求文档|PRD/i, "选一条用户反馈，写出谁遇到了什么问题、准备改什么，以及一条可检查的验收条件。"],
@@ -398,10 +458,8 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   const overCount = schedule.backlog.length;
   const targetText = targets.map((t) => t.dimension).join("、");
   const goalText = req.weeklyGoal?.trim();
-  // 「已预留练习」「技能怎么安排」都是程序算出来的事实，不能交给模型写摘要
-  const goalLead = goalText
-    ? `已为你的自选目标预留 ${goalPracticeMinutes(req.weeklyHours)} 分钟练习。`
-    : "";
+  // 「自选目标到底排了课还是练习」「技能怎么安排」都是程序算出来的事实，不能交给模型写摘要
+  const goalLead = goalSummaryText(schedule.tasks, schedule.backlog, goalText);
   const skillLead = skillTasks.length
     ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
     : "";

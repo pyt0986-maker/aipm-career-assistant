@@ -1271,14 +1271,31 @@ export function coursesForDimension(dimensionId: string): Course[] {
   return allCourses().filter((c) => c.dimensions.includes(dimensionId));
 }
 
-/** 按技能标签取课：先精确匹配，再退化为包含匹配（用户自定义技能写法可能略有出入） */
+/** 归一化技能写法：忽略大小写、空格与常见分隔符，让「excel」也能命中「Excel / 表格处理」 */
+function normalizeSkill(s: string): string {
+  return s.toLowerCase().replace(/[\s/·、,，+＋()（）|｜\-_]/g, "");
+}
+
+/** 按技能标签取课：精确 → 包含 → 分词，兼容用户口语化、大小写不一致的写法 */
 export function coursesForSkill(skill: string): Course[] {
   const key = skill.trim();
   if (!key) return [];
   const all = allCourses();
-  const exact = all.filter((c) => (c.skills ?? []).some((s) => s === key));
+  const nk = normalizeSkill(key);
+  const exact = all.filter((c) => (c.skills ?? []).some((s) => normalizeSkill(s) === nk));
   if (exact.length) return exact;
-  return all.filter((c) => (c.skills ?? []).some((s) => key.includes(s) || s.includes(key)));
+  const contains = all.filter((c) => (c.skills ?? []).some((s) => {
+    const ns = normalizeSkill(s);
+    return ns.includes(nk) || nk.includes(ns);
+  }));
+  if (contains.length) return contains;
+  // 自然语句里拆出长度 ≥2 的词再匹配，避免「我想学 Excel 函数」漏掉已核实的课
+  const tokens = key.split(/[\s，,、/·+＋()（）|｜]+/).map(normalizeSkill).filter((t) => t.length >= 2);
+  if (!tokens.length) return [];
+  return all.filter((c) => (c.skills ?? []).some((s) => {
+    const ns = normalizeSkill(s);
+    return tokens.some((t) => ns.includes(t) || t.includes(ns));
+  }));
 }
 
 /** 核对课程 ID 是否存在，供计划生成后的程序校验使用 */

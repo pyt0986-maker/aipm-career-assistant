@@ -158,6 +158,8 @@ export default function Home() {
   const [weeks, setWeeks] = useState("6");
   const [planLoading, setPlanLoading] = useState(false);
   const [planNotice, setPlanNotice] = useState("");
+  // 针对整份计划的整体意见（单门课的意见在各课程卡片的反馈框里）
+  const [planNote, setPlanNote] = useState("");
   // 订阅云端保存状态：登录/保存/失败都如实显示在页面上，不静默降级
   useEffect(() => subscribeSync(setSyncInfo), []);
 
@@ -584,18 +586,20 @@ export default function Home() {
           setPlanLoading(false);
           setWeeklyGoal(event.target.value);
         }} />
-      <span className="field-hint">留空时按能力诊断安排。填写后会从本周预算中预留 30 分钟练习。</span>
+      <span className="field-hint">留空时按能力诊断安排。填写后会优先为它找一门已核实的 B 站课程；暂时找不到才安排自主练习，本周最多预留 30 分钟。</span>
     </label>
   );
 
-  async function handleGeneratePlan() {
-    if (planLoading) return;
+  async function handleGeneratePlan(noteOverride?: string): Promise<boolean> {
+    if (planLoading) return false;
     const hoursNum = readNumber(weeklyHours);
     const weeksNum = readNumber(weeks);
     if (hoursNum < 1 || weeksNum < 1) {
       setPlanNotice("请先填写每周可投入的小时数和计划周期，两项都要大于 0。");
-      return;
+      return false;
     }
+    // onClick 直接传函数时 React 会把事件对象塞进来，这里只认字符串
+    const note = (typeof noteOverride === "string" ? noteOverride : "").trim();
     const requestId = ++planRequest.current;
     setPlanLoading(true);
     setPlanNotice("");
@@ -627,30 +631,49 @@ export default function Home() {
           excludedCourseIds: basePlan?.feedbacks.map(f => f.beforeCourseId),
           // 用户自定义技能实时找到的课程：只传 BV 号，服务端会重新核实真实字段
           extraCourses: liveCourses,
+          // 针对整份计划的整体意见，只在本次生成时生效；原文由前端留存可回看
+          planNote: note || undefined,
         }),
       });
       const data = await res.json();
-      if (requestId !== planRequest.current) return;
+      if (requestId !== planRequest.current) return false;
       if (!res.ok || !data.plan) throw new Error(data.error || "生成失败");
-      const next: LearningPlan = { ...data.plan, reviews: basePlan?.reviews ?? [] };
+      const history = [...(basePlan?.planNotes ?? plan?.planNotes ?? [])];
+      const planNotes = note
+        ? [...history, { id: `note_${Date.now()}`, text: note, createdAt: new Date().toISOString() }]
+        : history;
+      const next: LearningPlan = { ...data.plan, reviews: basePlan?.reviews ?? [], planNotes };
       setPlan(next);
       savePlan(next);
       if (data.degraded) {
         setPlanNotice(
-          data.degraded === "no-api-key"
+          (data.degraded === "no-api-key"
             ? "当前未配置 AI 密钥，已用本地规则生成计划。功能照常可用。"
-            : `AI 生成遇到问题（${data.degraded}），已自动切换本地规则，计划可用。`
+            : `AI 生成遇到问题（${data.degraded}），已自动切换本地规则，计划可用。`) +
+          (note ? " 你对整份计划的意见已记录，但本版由本地规则生成，未据此调整。" : "")
         );
       } else {
-        setPlanNotice("计划已由 AI 根据你的诊断结果生成，课程均来自已核实课程库。");
+        setPlanNotice(note
+          ? "已按你对整份计划的意见重新生成草稿，请核对；原计划仍可回看。"
+          : "计划已由 AI 根据你的诊断结果生成，课程均来自已核实课程库。");
       }
       setStage("plan");
+      return true;
     } catch (e) {
-      if (requestId !== planRequest.current) return;
+      if (requestId !== planRequest.current) return false;
       setPlanNotice(`生成失败：${e instanceof Error ? e.message : "未知错误"}，请重试。`);
+      return false;
     } finally {
       if (requestId === planRequest.current) setPlanLoading(false);
     }
+  }
+
+  /** 提交对整份计划的整体意见：重新生成草稿，原计划保留可回看 */
+  async function submitPlanNote() {
+    const note = planNote.trim();
+    if (!note) return;
+    const ok = await handleGeneratePlan(note);
+    if (ok) setPlanNote("");
   }
 
   function finishReview(review: WeeklyReview) {
@@ -1284,7 +1307,7 @@ export default function Home() {
             {planNotice && <div className="notice">{planNotice}</div>}
             <button
               className="btn btn-primary btn-block"
-              onClick={handleGeneratePlan}
+              onClick={() => handleGeneratePlan()}
               disabled={planLoading || !assessment.confirmed}
             >
               {planLoading ? "正在生成，请稍候…" : "生成我的学习计划"}
@@ -1436,7 +1459,28 @@ export default function Home() {
           )}
 
           {goalField}
-          <button className="btn btn-ghost" onClick={handleGeneratePlan} disabled={planLoading}>
+          <label className="field-label">
+            对整份计划有什么想调整的？（选填）
+            <textarea rows={3} maxLength={500} value={planNote}
+              placeholder="例如：这周排得太满了，想先只学 Excel；或者把课程顺序调一下"
+              onChange={event => setPlanNote(event.target.value)} />
+            <span className="field-hint">这是针对整份计划的意见；只想换某一门课，请用该课程卡片下的「这门课哪里不合适？」。填写后点下方按钮才会生效，原计划仍可回看。</span>
+          </label>
+          <button className="btn btn-ghost" onClick={submitPlanNote} disabled={!planNote.trim() || planLoading}>
+            {planLoading ? "正在调整…" : "按这条意见调整整份计划"}
+          </button>
+          {!!plan?.planNotes?.length && (
+            <div className="feedback-history">
+              <div className="feedback-history-title">你对整份计划的意见</div>
+              {plan.planNotes.map(n => (
+                <div className="feedback-item" key={n.id}>
+                  <div className="feedback-item-text">「{n.text}」</div>
+                  <div className="feedback-item-result">{new Date(n.createdAt).toLocaleString()} · 已记录并重新生成草稿</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <button className="btn btn-ghost" onClick={() => handleGeneratePlan()} disabled={planLoading}>
             {planLoading ? "正在调整…" : "按当前目标重新生成草稿"}
           </button>
           <button className="btn btn-primary btn-block" onClick={handleConfirmPlan}

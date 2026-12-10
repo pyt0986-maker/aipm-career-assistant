@@ -14,7 +14,7 @@ import { getRememberedCourse, searchVerifiedCourses, verifyCourseByBvid } from "
 import {
   buildLocalPlan,
   courseSummaryForPrompt,
-  goalPracticeMinutes,
+  goalSummaryText,
   scheduleWithGoal,
   hydrateTask,
   validateCourseChoice,
@@ -56,6 +56,9 @@ export async function POST(req: NextRequest) {
   if (body?.weeklyGoal !== undefined && (typeof body.weeklyGoal !== "string" || body.weeklyGoal.length > 500)) {
     return NextResponse.json({ error: "本周学习目标最多 500 字" }, { status: 400 });
   }
+  if (body?.planNote !== undefined && (typeof body.planNote !== "string" || body.planNote.length > 500)) {
+    return NextResponse.json({ error: "对计划的整体意见最多 500 字" }, { status: 400 });
+  }
   if (Array.isArray(body.skills)) body.skills = body.skills.filter(s => s?.familiarity != null);
   const { weeklyHours, weeks, results, corrections } = body;
   // weeks 也必须校验：缺失或为 0 时排期循环一次都不跑，会返回一份零任务的空计划。
@@ -92,6 +95,17 @@ export async function POST(req: NextRequest) {
     registerCourses(batches.flat());
   }
 
+  // 用户填的「这周想学」也要有真实课程：课程库里没有对口课时，服务端实时检索并核实后注册。
+  // 与自定义技能走同一条链路，不信任前端传来的任何课程字段。
+  const goalText = body.weeklyGoal?.trim();
+  if (goalText && coursesForSkill(goalText).length === 0) {
+    const found = await Promise.race([
+      searchVerifiedCourses(goalText, [], 2),
+      new Promise<Course[]>((resolve) => setTimeout(() => resolve([]), 12_000)),
+    ]);
+    registerCourses(found);
+  }
+
   // 无论 AI 是否可用，先准备本地计划作为兜底
   const fallback = buildLocalPlan(body);
 
@@ -102,7 +116,8 @@ export async function POST(req: NextRequest) {
   const userPrompt = [
     `每周可用时长：${weeklyHours} 小时；计划周期：${weeks} 周。`,
     "",
-    ...(body.weeklyGoal?.trim() ? ["用户提交的本周学习意愿：" + JSON.stringify(body.weeklyGoal.trim()), "程序会在本周预算内为这个目标安排一次练习（最多 30 分钟）。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
+    ...(goalText ? ["用户提交的本周学习意愿：" + JSON.stringify(goalText), "程序会先为这个目标绑定一门已核实的对口课程（课程库里没有就实时检索并核实），仍找不到才安排自主练习；本周最多投入 30 分钟。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
+    ...(body.planNote?.trim() ? ["", "【用户对上一版整份计划的整体意见】", JSON.stringify(body.planNote.trim()), "请按语义理解这条意见，只在选课与理由里体现；不得替用户补充他没说过的事实、困难或收益；每周时长与周期仍由程序控制，不要声称已经改了时长。意见与单门课无关时（例如整体太满、想换顺序），把它体现在课程取舍和理由里。"] : []),
     ...(body.reviewContext ? ["上一周由用户确认的复盘。将学习偏好用于选课；只有有作品证据的内容可用于说明能力。",JSON.stringify(body.reviewContext).slice(0,4000)] : []),
     "【能力诊断结果】",
     ...results.map(
@@ -168,9 +183,7 @@ export async function POST(req: NextRequest) {
   ).slice(0, 200);
   const overCount = backlog.length;
   // 「已预留练习」是程序算出来的事实，和本地路径一样由程序追加，不让模型替我们声称
-  const goalLead = body.weeklyGoal?.trim()
-    ? `已为你的自选目标预留 ${goalPracticeMinutes(weeklyHours)} 分钟练习。`
-    : "";
+  const goalLead = goalSummaryText(tasks, backlog, body.weeklyGoal);
   const skillLead = skillTasks.length
     ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
     : "";

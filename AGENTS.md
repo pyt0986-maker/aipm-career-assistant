@@ -50,6 +50,8 @@
 - **不承诺原音不留存**：音频由浏览器送它自己的语音识别服务，本项目只能保证自己不保存音频，无法证明厂商是否留存。转写文本要能查看、修改、放弃；只保存用户确认提交的文字。
 - **两套账别混**：DeepSeek Key（服务端 Route Handler）与 WorkBuddy 云服务（Auth + Database）是各自独立的配额与计费，计划生成的花费不走云服务。
 - **部署必须复用同一个 `applicationId`**：重新发布要用现有 `wbapp_` id 作为 `appId`，否则 reserved domain 变了、云登录的精确 Origin 校验会失败。`sharecode` 不变。
+- **自选目标也要有真实课程**：`weeklyGoal` 不是只给一句自主练习。先 `coursesForSkill()` 找已核实课，库里没有由 `/api/plan` 实时检索并注册（与自定义技能同一条链路）；找到就绑定课程，字段由 `hydrateTask` 还原，找不到才退回自主练习。`coursesForSkill` 必须容忍大小写 / 斜杠写法（「excel」要能命中「Excel / 表格处理」）。摘要用 `goalSummaryText()` 由程序算，不能让模型声称「预留练习」却给了课。
+- **两类反馈别混**：单门课意见走 `CourseChange` → `feedbacks`；对整份计划的整体意见走 `planNotes` + `planNote` 请求字段，只影响本次 AI 选课决策，原文保留可回看，本地兜底时如实说明「未据此调整」，不假装听懂了。
 
 ## 发布窗口：每次重新部署都会短暂 502（平台机制，非代码 bug）
 
