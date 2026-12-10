@@ -783,11 +783,7 @@ export default function Home() {
 
       {stage === "login" ? (
         <section className="card">
-          <h1 className="hero-title">登录后开始，进度跟着账号走</h1>
-          <p className="hero-desc">
-            用邮箱或手机号收一次验证码即可注册或登录。你的回答会保存在云端，
-            换手机、换电脑登录同一个账号都能接着做；不同账号之间互相看不到。
-          </p>
+          <h1 className="hero-title">登录或注册</h1>
           {booting ? (
             <div className="auth-loading">正在恢复登录状态…</div>
           ) : (
