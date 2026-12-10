@@ -1,6 +1,7 @@
 import type { LearningPlan, PlanTask } from "./plan";
 
 export interface WeeklyReview {
+  displayWeek?: number;
   planId: string;
   week: number;
   date: string;

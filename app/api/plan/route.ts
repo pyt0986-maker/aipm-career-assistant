@@ -62,6 +62,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "对计划的整体意见最多 500 字" }, { status: 400 });
   }
   if (Array.isArray(body.skills)) body.skills = body.skills.filter(s => s?.familiarity != null);
+  body.weeks = 1;
   const { weeklyHours, weeks, results, corrections } = body;
   // weeks 也必须校验：缺失或为 0 时排期循环一次都不跑，会返回一份零任务的空计划。
   if (!Array.isArray(results) || !Number.isFinite(weeklyHours) || weeklyHours <= 0 ||

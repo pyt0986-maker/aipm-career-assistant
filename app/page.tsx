@@ -91,7 +91,6 @@ export default function Home() {
   const [weeklyGoal, setWeeklyGoal] = useState("");
   const planRequest = useRef(0);
   const [weeklyHours, setWeeklyHours] = useState("3");
-  const [weeks, setWeeks] = useState("6");
   const [planLoading, setPlanLoading] = useState(false);
   const [planNotice, setPlanNotice] = useState("");
   // 针对整份计划的整体意见（单门课的意见在各课程卡片的反馈框里）
@@ -114,7 +113,6 @@ export default function Home() {
     if (savedPlan) {
       setWeeklyGoal(savedPlan.weeklyGoal ?? "");
       setWeeklyHours(String(savedPlan.weeklyHours));
-      setWeeks(String(savedPlan.weeks));
       setStage("plan");
     } else if (saved.results.length > 0) setStage("result");
     else setStage("intake");
@@ -522,9 +520,8 @@ export default function Home() {
   async function handleGeneratePlan(noteOverride?: string): Promise<boolean> {
     if (planLoading) return false;
     const hoursNum = readNumber(weeklyHours);
-    const weeksNum = readNumber(weeks);
-    if (hoursNum < 1 || weeksNum < 1) {
-      setPlanNotice("请先填写每周可投入的小时数和计划周期，两项都要大于 0。");
+    if (hoursNum < 1) {
+      setPlanNotice("请填写本周可投入的学习小时数。");
       return false;
     }
     // onClick 直接传函数时 React 会把事件对象塞进来，这里只认字符串
@@ -536,7 +533,11 @@ export default function Home() {
     setPlanNotice("");
     try {
       const basePlan = getProgress().plan.confirmedPlan;
-      const lastReview = basePlan?.reviews?.at(-1);
+      const lastReview = basePlan?.reviews?.filter(r=>r.planId===basePlan.id).at(-1);
+      const progress = lastReview?.tasks.flatMap(record=>{
+        const task = basePlan?.tasks.find(t=>t.id===record.id && t.week===lastReview.week);
+        return task ? [{courseId:task.courseId,dimension:task.dimension,exercise:task.exercise,status:record.status}] : [];
+      });
       const corrections = assessment.results
         .filter((r) => r.corrected)
         .map((r) => `${r.dimension}：${r.evidence}`);
@@ -546,7 +547,7 @@ export default function Home() {
         body: JSON.stringify({
           weeklyGoal: requestedTopic || weeklyGoal.trim(),
           weeklyHours: hoursNum,
-          weeks: weeksNum,
+          weeks: 1,
           results: assessment.results.map((r) => ({
             questionId: r.questionId,
             dimension: r.dimension,
@@ -559,7 +560,7 @@ export default function Home() {
           })),
           workBackground: {choices: WORK_CHOICES.map(q=>({question:q.question,selected:intake.workChoices?.[q.id] ?? []})).filter(q=>q.selected.length), summary:intake.openAnswers.find(a=>a.id==="transfer-summary" || a.question===SUMMARY)?.answer},
           corrections,
-          reviewContext: lastReview ? { goal:lastReview.nextGoal, preference:lastReview.preferences, judgement:lastReview.judgement, evidence:lastReview.quote } : undefined,
+          reviewContext: lastReview ? { goal:lastReview.nextGoal, preference:lastReview.preferences, judgement:lastReview.judgement, evidence:lastReview.quote, progress } : undefined,
           excludedCourseIds: basePlan?.feedbacks.map(f => f.beforeCourseId),
           // 用户自定义技能实时找到的课程：只传 BV 号，服务端会重新核实真实字段
           extraCourses: liveCourses,
@@ -574,7 +575,7 @@ export default function Home() {
       const planNotes = note
         ? [...history, { id: `note_${Date.now()}`, text: note, createdAt: new Date().toISOString() }]
         : history;
-      const next: LearningPlan = { ...data.plan, reviews: basePlan?.reviews ?? [], planNotes };
+      const next: LearningPlan = { ...data.plan, weekNumber:lastReview ? (basePlan?.weekNumber ?? lastReview.week)+1 : (basePlan?.weekNumber ?? 1), reviews: basePlan?.reviews ?? [], planNotes };
       setPlan(next);
       savePlan(next);
       if (requestedTopic) {
@@ -617,7 +618,6 @@ export default function Home() {
     savePlan(next);
     setPlan(next);
     setWeeklyGoal(review.nextGoal);
-    setWeeks("1");
     setStage("result");
     setPlanNotice("周总结已确认。核对下周目标和可用时间，再生成新草稿。");
   }
@@ -1182,7 +1182,7 @@ export default function Home() {
           <div className="plan-entry">
             <div className="plan-entry-title">第 ④ 步 · 生成学习计划</div>
             <p className="plan-entry-desc">
-              按诊断结果挑出最该补的能力，结合你每周能投入的时间，生成一份分阶段计划。
+              按诊断结果挑出最该补的能力，结合你每周能投入的时间，只生成本周任务。完成本周复盘后，再按实际进度安排下一周。
               课程只从已核实的 B 站课程库里选，AI 不能编造链接。
             </p>
             <div className="plan-fields">
@@ -1197,18 +1197,6 @@ export default function Home() {
                 value={weeklyHours}
                 onChange={(e) => setWeeklyHours(e.target.value.replace(/\D/g, "").slice(0, 2))}
                 placeholder="例如：3"
-                spellCheck={false}
-              />
-              <label className="field-label" htmlFor="weeks" style={{ marginTop: 12 }}>
-                计划周期（周）
-              </label>
-              <input
-                id="weeks"
-                type="text"
-                inputMode="numeric"
-                value={weeks}
-                onChange={(e) => setWeeks(e.target.value.replace(/\D/g, "").slice(0, 2))}
-                placeholder="例如：6"
                 spellCheck={false}
               />
               {goalField}
@@ -1239,7 +1227,7 @@ export default function Home() {
       {stage === "plan" && plan && (
         <section className="card">
           <span className="section-tag">第 ④ 步 · 看计划</span>
-          <h1 className="hero-title">你的分阶段学习计划</h1>
+          <h1 className="hero-title">你的学习计划</h1>
           <p className="hero-desc">{plan.summary}</p>
 
           <p>{plan.confirmed ? "当前查看：已确认计划" : "当前查看：计划草稿"}</p>
@@ -1251,7 +1239,6 @@ export default function Home() {
               setPlan(other);
               setWeeklyGoal(other.weeklyGoal ?? "");
               setWeeklyHours(String(other.weeklyHours));
-              setWeeks(String(other.weeks));
               setPlanNotice("");
             }}>{plan.confirmed ? "继续编辑草稿" : "查看已确认计划"}</button>
           )}
@@ -1293,13 +1280,13 @@ export default function Home() {
             return (
             <div className="week-block" key={week}>
               <div className="week-head">
-                第 {week} 周
+                第 {plan.weekNumber ?? week} 周
                 <span className="week-budget">本周共 {weekMinutes} 分钟（看课 {weekTasks.reduce((sum,t)=>sum+taskTime(t).watch,0)} 分钟，其余为实操） / 可用 {budgetMinutes} 分钟</span>
               </div>
               {overBudget && (
                 <div className="week-over">
                   这周排了 {weekMinutes} 分钟，比你给的 {budgetMinutes} 分钟多 {weekMinutes - budgetMinutes} 分钟。
-                  把计划周期调长一点，或者这周只做其中一项。
+                  可以调整本周目标或可用时间。
                 </div>
               )}
               {weekTasks

@@ -34,7 +34,7 @@ export default function WeekReview({plan, onSave}: {plan: LearningPlan; onSave: 
       const res = await fetch(apiUrl("/api/review"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
       if (!res.ok) throw new Error();
       const data = await res.json();
-      setDraft({planId:plan.id,week,date:new Date().toISOString(), tasks:tasks.map(t => ({id:t.id,title:t.title,status:statuses[t.id]})),
+      setDraft({planId:plan.id,week,displayWeek:plan.weekNumber ?? week,date:new Date().toISOString(), tasks:tasks.map(t => ({id:t.id,title:t.title,status:statuses[t.id]})),
         reflection,unplanned,topic:input.topic,evidence,preferences,quote:data.quote,judgement:data.judgement,
         change:data.change,priorQuote:data.priorQuote,nextGoal:data.nextGoal});
       setMessage(data.source === "DeepSeek" ? "DeepSeek 已整理本周记录，请核对。" : "已整理学习记录。模型暂不可用，能力待确认。");
@@ -42,12 +42,12 @@ export default function WeekReview({plan, onSave}: {plan: LearningPlan; onSave: 
     finally {setBusy(false);}
   }
   return <section className="week-block review-panel"><h2>每周复盘</h2>
-    {(plan.reviews ?? []).map(r => <details key={r.planId + r.week}><summary>{new Date(r.date).toLocaleDateString()} · 第 {r.week} 周总结</summary>
+    {(plan.reviews ?? []).map(r => <details key={r.planId + r.week}><summary>{new Date(r.date).toLocaleDateString()} · 第 {r.displayWeek ?? r.week} 周总结</summary>
       <p>{r.tasks.map(t => t.title+"："+t.status).join("；")}</p><p>本周感受：{r.reflection || "未填写"}</p>
       <p>计划外学习：{r.unplanned || "未填写"}</p><p>{r.judgement} {r.quote && "「"+r.quote+"」"}</p>
       {r.change && <p>{r.change}（上次：{r.priorQuote}）</p>}<p>下周建议：{r.nextGoal}</p></details>)}
     {week <= plan.weeks && (today < due ? <p>下次站内提醒：{due.toLocaleDateString()}。换课不改变这个日期。</p> :
-      !open ? <button className="btn btn-primary" onClick={() => setOpen(true)}>第 {week} 周可以复盘了</button> :
+      !open ? <button className="btn btn-primary" onClick={() => setOpen(true)}>第 {plan.weekNumber ?? week} 周可以复盘了</button> :
       draft ? <div><p>{message}</p><p>本次判断：{draft.judgement}</p><p>本次依据：{draft.quote || "待确认"}</p>
         <p>{draft.change ? draft.change+"（上次作品："+draft.priorQuote+"）" : "尚无可确认的进步对比。"}</p>
         <label>下周想学什么？<textarea maxLength={500} value={draft.nextGoal} onChange={e=>setDraft({...draft,nextGoal:e.target.value})}/></label>

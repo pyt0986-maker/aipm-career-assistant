@@ -71,6 +71,7 @@ export interface PlanNote {
 }
 
 export interface LearningPlan {
+  weekNumber?: number;
   confirmedAt?: string;
   reviews?: WeeklyReview[];
   /** 针对整份计划的整体意见历史；单门课的意见在 feedbacks 里 */
@@ -116,7 +117,7 @@ export interface SkillPreference {
 export interface PlanRequest {
   workBackground?: {choices:{question:string;selected:string[]}[];summary?:string};
   foundationAnswers?: Record<string,string>;
-  reviewContext?: { goal:string; preference:string; judgement:string; evidence:string };
+  reviewContext?: { goal:string; preference:string; judgement:string; evidence:string; progress?: {courseId:string;dimension:string;exercise:string;status:string}[] };
   excludedCourseIds?: string[];
   weeklyHours: number;
   weeks: number;
@@ -577,6 +578,23 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
     const goalNeeds = new Set(requiredFoundations(goal ?? "", []).map(f => f.skill));
     const first = prerequisites.filter(t => goalNeeds.has(t.dimension.slice(3)));
     const ordered = [...first,...goals,...prerequisites.filter(t => !first.includes(t)),...remaining.filter(t => !goals.includes(t))];
+    const progress = req.reviewContext?.progress ?? [];
+    const resumed = progress.filter(p=>p.status==="完成一部分" || p.status==="没开始").map((p,i)=>
+      hydrateTask({id:"resume-"+i,questionId:"resume-"+i,dimension:p.dimension,week:1,courseId:p.courseId,
+        reason:p.status==="完成一部分" ? "上周已完成一部分，从上次停下的位置继续。" : "上周尚未开始，本周保留这项练习。",
+        exercise:p.exercise,source:"local-rules"}));
+    for (const done of progress.filter(p=>p.status==="完成")) {
+      const url = getCourse(done.courseId)?.url;
+      if (url) seen.add(url);
+    }
+    if (progress.length && !resumed.length && !goals.length) {
+      const completed = progress[0];
+      ordered.unshift(hydrateTask({id:"review-application",questionId:"review-application",
+        dimension:completed.dimension,week:1,courseId:"practice",source:"local-rules",
+        reason:"上周已提交完成记录，本周换一个案例检验能否独立应用。",
+        exercise:"换一份材料独立完成上周的练习："+completed.exercise+"。对比两次结果，记录一处差异。"}));
+    }
+    ordered.unshift(...resumed);
     const productReady = req.results.some(r => r.questionId === "q1" && r.status === "已表现");
     const reportedSkills = (req.skills ?? []).filter(s=>s.example?.trim() || s.familiarity==="熟悉" || s.familiarity==="一般");
     const actions = req.workBackground?.choices?.find(c=>c.question.includes("亲手做过"))?.selected ?? [];
@@ -626,7 +644,7 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
         "效果评测与评测集":[/评测|测评|评估/,"根据公开规则做三张测试卡：正常退货、超过期限、信息不足。每张写预期回答，再记录实际结果。","做三条模拟访谈样例：明确需求、含糊表达、个人偏好。写参考结论，核对 AI 是否虚构或夸大需求。"],
       };
       const lesson = lessons[topic];
-      if (lesson) {
+      if (lesson && !candidate.id.startsWith("resume-") && candidate.id!=="review-application") {
         let exercise = lesson[useInterview ? 2 : 1];
         if (!useInterview && otherContext) {
           const activities: Record<string,string> = {

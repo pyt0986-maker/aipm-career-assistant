@@ -162,3 +162,16 @@ test("三题同选时，经历只改变练习素材，诊断与进阶门槛独�
   const {tasks} = plan.buildLocalPlan({...request,workBackground:{choices:[{question:"哪些事情是你亲手做过的？",selected:["整理表格或看数据"]}]}});
   assert.match(tasks.find(t=>t.questionId==="q6").exercise,/整理表格或看数据/);
 });
+
+test("复盘进度决定下周继续或换案例，单周草稿不排未来周任务", () => {
+  const first = plan.buildLocalPlan(req("Excel",{weeks:1}));
+  const prior = first.tasks.find(t=>t.questionId==="weekly-goal");
+  for (const status of ["完成","完成一部分","没开始"]) {
+    const reviewContext = {goal:"",preference:"",judgement:"待确认",evidence:"",
+      progress:[{courseId:prior.courseId,dimension:prior.dimension,exercise:prior.exercise,status}]};
+    const next = plan.buildLocalPlan(req("",{weeks:1,reviewContext}));
+    assert.ok(next.tasks.length && next.tasks.every(t=>t.week===1));
+    assert.equal(next.tasks[0].id,status==="完成"?"review-application":"resume-0");
+    if(status!=="完成") assert.equal(next.tasks[0].courseId,prior.courseId);
+  }
+});
