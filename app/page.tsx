@@ -115,7 +115,7 @@ const WORK_CHOICES = [
   { id:"role", question:"回想其中一件事，你承担了什么？", options:["按要求执行","参与讨论并提建议","自己决定具体做法","组织大家一起完成"] },
   { id:"outcome", question:"你怎么知道这件事做得怎么样？", options:["听当事人的反馈","看数据或前后对比","检查交付结果","当时没有跟踪结果"] },
 ];
-const SUMMARY = "上一份工作里，你做过哪件事，觉得转做 AI 产品经理时也用得上？";
+const SUMMARY = "回想上一份工作，选一件你亲手做过的事。你当时具体做了什么？";
 
 type Stage = "login" | "intake" | "assess" | "result" | "plan";
 
@@ -635,7 +635,7 @@ export default function Home() {
           skills: intake.skills.map(s => ({
             name: s.name, familiarity: s.familiarity, example: stories.flatMap(e=>e.links.filter(l=>l.skill===s.name).map(l=>l.quote)).join("；") || undefined,
           })),
-          workBackground: {choices: WORK_CHOICES.map(q=>({question:q.question,selected:intake.workChoices?.[q.id] ?? []})).filter(q=>q.selected.length), summary:intake.openAnswers.find(a=>a.question===SUMMARY)?.answer},
+          workBackground: {choices: WORK_CHOICES.map(q=>({question:q.question,selected:intake.workChoices?.[q.id] ?? []})).filter(q=>q.selected.length), summary:intake.openAnswers.find(a=>a.id==="transfer-summary" || a.question===SUMMARY)?.answer},
           corrections,
           reviewContext: lastReview ? { goal:lastReview.nextGoal, preference:lastReview.preferences, judgement:lastReview.judgement, evidence:lastReview.quote } : undefined,
           excludedCourseIds: basePlan?.feedbacks.map(f => f.beforeCourseId),
@@ -921,7 +921,7 @@ export default function Home() {
           <span className="section-tag">第 ① 步 · 了解你</span>
           <h1 className="hero-title">从你做过的事讲起</h1>
           <p className="hero-desc">
-            选出接触过的技能和做过的事，最后用一两句话说说上一份工作。
+            先选接触过的技能，最后用一两句话讲一件做过的事。
           </p>
 
           <label className="field-label" htmlFor="skill-input">
@@ -1009,22 +1009,11 @@ export default function Home() {
             </div>
           )}
 
-          {WORK_CHOICES.map(q => <fieldset className="q-block" key={q.id}>
-            <legend>{q.question}（可多选，也可跳过）</legend>
-            <div className="skill-grid">{q.options.map(option => {
-              const checked = intake.workChoices?.[q.id]?.includes(option) ?? false;
-              return <button type="button" key={option} aria-pressed={checked} className={`skill-chip ${checked ? "selected" : ""}`}
-                onClick={() => setIntake(prev => {
-                  const values = prev.workChoices?.[q.id] ?? [];
-                  return {...prev,workChoices:{...prev.workChoices,[q.id]:values.includes(option) ? values.filter(v=>v!==option) : [...values,option]}};
-                })}>{option}</button>;
-            })}</div>
-          </fieldset>)}
           <div className="q-block"><div className="q-text">{SUMMARY}</div>
-            <VoiceTextarea value={intake.openAnswers.find(a=>a.question===SUMMARY)?.answer ?? ""} rows={2}
-              placeholder="例如：我把学员经常问的问题整理给老师，这个经验可以用来了解用户需求。实习或项目经历也可以。"
+            <VoiceTextarea value={intake.openAnswers.find(a=>a.id==="transfer-summary" || a.question===SUMMARY)?.answer ?? ""} rows={2}
+              placeholder="例如：大家约时间总要来回问，我把几个可选时间发到群里，让大家选，再把定好的时间发给所有人。实习或项目里的小事也可以。"
               onChange={answer=>{
-                const existing=intake.openAnswers.find(a=>a.question===SUMMARY);
+                const existing=intake.openAnswers.find(a=>a.id==="transfer-summary" || a.question===SUMMARY);
                 if(existing) setAnswer(existing.id,answer);
                 else setIntake(prev=>({...prev,openAnswers:[...prev.openAnswers,{id:"transfer-summary",question:SUMMARY,answer,confirmed:false}]}));
               }}/>
