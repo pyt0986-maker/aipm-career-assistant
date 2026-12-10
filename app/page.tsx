@@ -30,7 +30,7 @@ import {
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection, type AssessmentResult } from "@/lib/assess";
-import { goalSummaryText, requiredFoundations, scheduleTasks } from "@/lib/plan";
+import { goalSummaryText, scheduleTasks } from "@/lib/plan";
 import type { LearningPlan, PlanTask, PlanVersions, SwapAction } from "@/lib/plan";
 import { apiUrl } from "@/lib/api-url";
 
@@ -156,7 +156,6 @@ export default function Home() {
   // ---------- 第 ④ 步：看计划 ----------
   const [plan, setPlan] = useState<LearningPlan | null>(null);
   // 输入框用字符串存，允许中途清空（存数字的话删光会被立刻改回 1，删不掉）
-  const [foundationAnswers,setFoundationAnswers] = useState<Record<string,string>>({});
   const [weeklyGoal, setWeeklyGoal] = useState("");
   const planRequest = useRef(0);
   const [weeklyHours, setWeeklyHours] = useState("3");
@@ -274,7 +273,6 @@ export default function Home() {
     setAssessment({ answers: [], results: [], confirmed: false });
     planRequest.current++;
     setPlanLoading(false);
-    setFoundationAnswers({});
     setWeeklyGoal("");
     setPlan(null);
     setQuestionIndex(0);
@@ -574,7 +572,7 @@ export default function Home() {
     return Number.isFinite(n) ? n : 0;
   }
 
-  const goalField = (<>
+  const goalField = (
     <label className="field-label">
       这周有没有特别想学或马上要用的内容？（选填）
       <textarea rows={2} maxLength={500} value={weeklyGoal}
@@ -586,17 +584,7 @@ export default function Home() {
         }} />
       <span className="field-hint">留空时按能力诊断安排。填写后会优先为它找一门已核实的 B 站课程；暂时找不到才安排自主练习，本周最多预留 30 分钟。</span>
     </label>
-    {requiredFoundations(weeklyGoal,intake.skills).map(f=><label className="field-label" key={f.skill}>
-      {f.title} · {f.question}
-      <select value={foundationAnswers[f.skill] ?? ""} onChange={e=>{
-        planRequest.current++; setPlanLoading(false);
-        setFoundationAnswers({...foundationAnswers,[f.skill]:e.target.value});
-      }}>
-        <option value="">跳过小题，先学基础</option>
-        {f.options.map(o=><option key={o}>{o}</option>)}
-      </select>
-      <span className="field-hint">{foundationAnswers[f.skill]===f.correct ? "这项入门练习可以跳过。" : "生成计划时会优先安排这项基础。"}</span>
-    </label>)}</>
+
   );
 
   async function handleGeneratePlan(noteOverride?: string): Promise<boolean> {
@@ -624,7 +612,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          weeklyGoal: requestedTopic || weeklyGoal.trim(), foundationAnswers,
+          weeklyGoal: requestedTopic || weeklyGoal.trim(),
           weeklyHours: hoursNum,
           weeks: weeksNum,
           results: assessment.results.map((r) => ({
