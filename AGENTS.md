@@ -51,6 +51,16 @@
 - **两套账别混**：DeepSeek Key（服务端 Route Handler）与 WorkBuddy 云服务（Auth + Database）是各自独立的配额与计费，计划生成的花费不走云服务。
 - **部署必须复用同一个 `applicationId`**：重新发布要用现有 `wbapp_` id 作为 `appId`，否则 reserved domain 变了、云登录的精确 Origin 校验会失败。`sharecode` 不变。
 
+## 发布窗口：每次重新部署都会短暂 502（平台机制，非代码 bug）
+
+- **原因**：发布工具上传的是源码，**明确排除 `node_modules/` / `.git/` / 构建产物**，所以部署沙箱里必须重新 `npm install && npm run build`，再 `next start`。旧实例被替换、新实例未就绪的那段窗口，网关直接返回 **HTTP 502「当前无法使用此页面」**。平台不上传 `.next`，因此不能靠「本地预构建好直接启动」消除窗口；去掉 build 或改 startCmd 只会让线上起不来。
+- **实测**：2026-12-09 18:30、2026-12-10 09:56 用户两次撞上该窗口；窗口结束后首页连续 10/10 200、主 `app/page-*.js` chunk 200、五个 API 均返回 JSON（空 body 是正常 400 校验，不是网关 HTML）。`X-Nextjs-Cache: HIT` 说明首页本身已被缓存，页面代码没坏。
+- **发布前必做**：先在消息里明确告知「现在开始重新发布，约 1~2 分钟页面会打不开，先别刷新 / 别试用」，不要闷头调用部署工具。
+- **发布后必做**：连续探测首页 + 主 chunk（**必须带 `?sharecode=` 抓，否则网关返回「链接不完整」HTML**）+ 各 API 全部正常，才回复「可以打开了」。只压测首页不够。
+- **减少窗口次数**：能合并的改动一次发完；纯文档 / 注释 / 测试改动**不重新部署**（不进前端 bundle）。`userAskedToPublish` 仍要求当次最新消息有明确发布指令，不能沿用上一轮的同意。
+- **下次发布参数（缩短窗口）**：`installCmd="npm install --no-audit --no-fund --prefer-offline && NEXT_TELEMETRY_DISABLED=1 npm run build"`、`startCmd="npx next start -H 0.0.0.0 -p 3000"`；其余沿用 `appId=wbapp_9QnZxvsFu8cCAZlN4G4Xjo`、`domainPrefix=aipm-career-assistant`、`port=3000`、`sharecode=MGYYNDNAMC`。
+- **用户侧口径**：遇到这个页面点「刷新」或等 1~2 分钟即可，链接与 sharecode 不变、云端进度不丢；裸域名（不带 `?sharecode=`）是 **403**，属于另一种打不开，要完整复制链接。
+
 ## Protected areas
 
 密钥、凭据、私有日志、生产数据不进提交，不进未授权的外发。保留工作区里无关的改动。在请求范围内，可以连续完成本地实现、相关检查和修复，不需要逐步反复确认。但涉及对外发送、部署、扣费、生产环境迁移、破坏性数据操作、权限变更，必须先确认行为和对象在用户授权范围内。只针对缺失的授权或有后果的决策提问——多文件改动本身不是审批边界。
