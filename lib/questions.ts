@@ -40,7 +40,8 @@ export const QUESTIONS: Question[] = [
     group: "product",
     scenario:
       "同事说：「培训时我听懂了，回去自己做还是不会。」你会怎么解决这个问题？",
-    hint: "用自己的话写下你的做法。",
+    hint: "选出你最可能先做的一件事。",
+    options: [{value:"A",label:"再讲一遍操作步骤"}, {value:"B",label:"请同事演示一次，看看具体卡在哪里"}, {value:"C",label:"先发一份更详细的说明书"}],
     jdRequirement: "调研业务与用户需求、梳理业务逻辑（大禹节水 / 滴普科技 JD）",
     rubric: {
       本次尚未表现: "只给出笼统建议，看不出怎样帮助同事上手",
@@ -56,7 +57,7 @@ export const QUESTIONS: Question[] = [
     group: "ai",
     scenario:
       "今天有两件事要做：从 100 条学员留言里找出常见抱怨，或按固定规则算出勤率。你更愿意先把哪件事交给 AI？",
-    hint: "选一项，用一句话说说原因。",
+    hint: "选一项即可继续。",
     jdRequirement: "判断哪些场景适合使用 AI，能识别风险与核查方式（滴普科技 JD）",
     rubric: {
       本次尚未表现: "选了规则明确、无需 AI 判断的任务且无合理说明",
@@ -76,7 +77,8 @@ export const QUESTIONS: Question[] = [
     group: "ai",
     scenario:
       "课程规定：参加满 8 次，而且每次都交了作业，才算完成。小林参加了 8 次，漏交了 1 次作业。AI 回复他：「你已经完成了。」如果由你回复小林，你会怎么说？",
-    hint: "把输入框当成和小林的聊天窗口，写下你会发给他的回复。",
+    hint: "选出你会发给小林的回复。",
+    options: [{value:"A",label:"你已经参加了八次，算完成了"}, {value:"B",label:"你漏交一次，所以参加次数也得重新算"}, {value:"C",label:"出勤次数够了，但还缺一次作业，目前未满足完成条件"}],
     jdRequirement: "AI 效果评估、幻觉与失败处理（滴普科技 JD）",
     rubric: {
       本次尚未表现: "没找出无依据的承诺，或只说「感觉不对」",

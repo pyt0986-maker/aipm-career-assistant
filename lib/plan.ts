@@ -634,7 +634,9 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
       }
       const skill = t.dimension.replace(/^技能·/, "");
       const requested = goals.includes(candidate);
-      t = estimateTask(t,req,requested ? candidate.minutes : budget);
+      const reserved = first.includes(candidate) ? goals.reduce((sum,g)=>sum+g.minutes,0) : 0;
+      const limit = reserved && budget >= reserved + candidate.minutes ? Math.min(candidate.minutes,budget-reserved) : budget;
+      t = estimateTask(t,req,requested ? candidate.minutes : limit);
       const stage = curriculum.find(s => s.skill === skill);
       const earliest = Math.max(0,...(requested ? first.map(p=>p.dimension.slice(3)) : stage?.needs ?? []).map(n=>skillWeek.get(n) ?? 0));
       const key = t.url || t.courseId;

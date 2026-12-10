@@ -153,6 +153,13 @@ export function assessAnswer(
     };
   }
 
+  if (!text && choice && question.id !== "q5") {
+    const picked = question.options?.find(o => o.value === choice);
+    const recognised = picked && ((question.id === "q1" && choice === "B") || (question.id === "q6" && choice === "C"));
+    const status = recognised ? "部分表现" : "待确认";
+    return {...base,status,evidence:picked?.label ?? "未选择",signals:recognised ? ["能从选项中识别合适做法"] : [],
+      rubricMatched:recognised ? "从选项中识别合适做法，独立实践待验证" : "仅凭这次选择，能力待确认",gap:gapFor(status,question)};
+  }
   const signals: string[] = [];
   let status: QuestionStatus = "本次尚未表现";
   let rubricMatched = question.rubric["本次尚未表现"];

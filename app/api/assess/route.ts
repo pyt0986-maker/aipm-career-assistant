@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     locals.push(local);
 
     // 跳过 / 证据不足的题不需要模型判断，直接给「待确认」
-    if (skipped || local.status === "待确认") continue;
+    if (skipped || !answer.trim() || local.status === "待确认") continue;
 
     const optionLabel = choice
       ? q.options?.find((o) => o.value === choice)?.label ?? choice

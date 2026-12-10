@@ -962,7 +962,7 @@ export default function Home() {
           <span className="section-tag">第 ② 步 · 测一测</span>
           <h1 className="hero-title">看你能不能在真实场景里用出来</h1>
           <p className="hero-desc">
-            共 {QUESTIONS.length} 道短题，按你真实想法回答，也可以用语音说。
+            共 {QUESTIONS.length} 道单选题，选好即可继续。
             跳过不会判你不会，只会标成「待确认」。
           </p>
 
@@ -994,6 +994,7 @@ export default function Home() {
                   </div>
                 )}
 
+                <details key={q.id}><summary>补充理由（选填）</summary>
                 <VoiceTextarea
                   key={q.id}
                   value={a.answer}
@@ -1001,6 +1002,7 @@ export default function Home() {
                   placeholder={q.id === "q1" ? "我会……" : q.id === "q6" ? "小林，……" : "我选这项，因为……"}
                 />
 
+                </details>
                 <div className="assess-actions">
                   <button
                     className="btn btn-ghost"
