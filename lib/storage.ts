@@ -44,6 +44,7 @@ export interface UserProfile {
 
 export interface IntakeState {
   experiences?: import("./experiences").Experience[];
+  workChoices?: Record<string,string[]>;
   skills: SkillItem[];
   openAnswers: OpenAnswer[];
   savedAt?: string;

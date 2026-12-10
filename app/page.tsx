@@ -22,7 +22,6 @@ import {
   savePlan,
   type Familiarity,
   type IntakeState,
-  type OpenAnswer,
   type SkillItem,
   type UserProfile,
   type QuestionAnswer,
@@ -31,7 +30,7 @@ import {
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection, type AssessmentResult } from "@/lib/assess";
-import { scheduleTasks } from "@/lib/plan";
+import { requiredFoundations, scheduleTasks } from "@/lib/plan";
 import type { LearningPlan, PlanTask, PlanVersions, SwapAction } from "@/lib/plan";
 import { apiUrl } from "@/lib/api-url";
 
@@ -110,10 +109,13 @@ const SKILL_GROUPS: { label: string; hint: string; items: SkillItemDef[] }[] = [
   },
 ];
 
-const OPEN_QUESTIONS = [
-  "讲一段你最熟悉的工作或项目经历：当时要解决什么问题？你具体做了哪几步？",
-  "在这段经历里，哪个环节是你自己判断并决定的？当时有哪些信息帮你做这个判断？",
+const WORK_CHOICES = [
+  { id:"people", question:"上一份工作里，你主要和谁打交道？", options:["客户或学员","同事或其他部门","供应商或合作方","主要独立工作"] },
+  { id:"actions", question:"哪些事情是你亲手做过的？", options:["收集意见或处理投诉","教别人使用工具","整理表格或看数据","协调排期和交付","改进流程","测试工具或检查结果"] },
+  { id:"role", question:"回想其中一件事，你承担了什么？", options:["按要求执行","参与讨论并提建议","自己决定具体做法","组织大家一起完成"] },
+  { id:"outcome", question:"你怎么知道这件事做得怎么样？", options:["听当事人的反馈","看数据或前后对比","检查交付结果","当时没有跟踪结果"] },
 ];
+const SUMMARY = "上一份工作里，你做过哪件事，觉得转做 AI 产品经理时也用得上？";
 
 type Stage = "login" | "intake" | "assess" | "result" | "plan";
 
@@ -154,6 +156,7 @@ export default function Home() {
   // ---------- 第 ④ 步：看计划 ----------
   const [plan, setPlan] = useState<LearningPlan | null>(null);
   // 输入框用字符串存，允许中途清空（存数字的话删光会被立刻改回 1，删不掉）
+  const [foundationAnswers,setFoundationAnswers] = useState<Record<string,string>>({});
   const [weeklyGoal, setWeeklyGoal] = useState("");
   const planRequest = useRef(0);
   const [weeklyHours, setWeeklyHours] = useState("3");
@@ -271,6 +274,7 @@ export default function Home() {
     setAssessment({ answers: [], results: [], confirmed: false });
     planRequest.current++;
     setPlanLoading(false);
+    setFoundationAnswers({});
     setWeeklyGoal("");
     setPlan(null);
     setQuestionIndex(0);
@@ -394,16 +398,7 @@ export default function Home() {
   }
 
   function handleSave() {
-    const answers: OpenAnswer[] = OPEN_QUESTIONS.map((q, i) => {
-      const existing = intake.openAnswers.find((a) => a.question === q);
-      return existing ?? {
-        id: `ans_${i}_${Date.now()}`,
-        question: q,
-        answer: "",
-        confirmed: false,
-      };
-    });
-    const next = saveIntake({ ...intake, openAnswers: answers });
+    const next = saveIntake(intake);
     setIntake(next);
     setSaveStatus(
       user
@@ -579,7 +574,7 @@ export default function Home() {
     return Number.isFinite(n) ? n : 0;
   }
 
-  const goalField = (
+  const goalField = (<>
     <label className="field-label">
       这周有没有特别想学或马上要用的内容？（选填）
       <textarea rows={2} maxLength={500} value={weeklyGoal}
@@ -591,6 +586,17 @@ export default function Home() {
         }} />
       <span className="field-hint">留空时按能力诊断安排。填写后会优先为它找一门已核实的 B 站课程；暂时找不到才安排自主练习，本周最多预留 30 分钟。</span>
     </label>
+    {requiredFoundations(weeklyGoal,intake.skills).map(f=><label className="field-label" key={f.skill}>
+      {f.title} · {f.question}
+      <select value={foundationAnswers[f.skill] ?? ""} onChange={e=>{
+        planRequest.current++; setPlanLoading(false);
+        setFoundationAnswers({...foundationAnswers,[f.skill]:e.target.value});
+      }}>
+        <option value="">跳过小题，先学基础</option>
+        {f.options.map(o=><option key={o}>{o}</option>)}
+      </select>
+      <span className="field-hint">{foundationAnswers[f.skill]===f.correct ? "这项入门练习可以跳过。" : "生成计划时会优先安排这项基础。"}</span>
+    </label>)}</>
   );
 
   async function handleGeneratePlan(noteOverride?: string): Promise<boolean> {
@@ -616,7 +622,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          weeklyGoal: weeklyGoal.trim(),
+          weeklyGoal: weeklyGoal.trim(), foundationAnswers,
           weeklyHours: hoursNum,
           weeks: weeksNum,
           results: assessment.results.map((r) => ({
@@ -629,6 +635,7 @@ export default function Home() {
           skills: intake.skills.map(s => ({
             name: s.name, familiarity: s.familiarity, example: stories.flatMap(e=>e.links.filter(l=>l.skill===s.name).map(l=>l.quote)).join("；") || undefined,
           })),
+          workBackground: {choices: WORK_CHOICES.map(q=>({question:q.question,selected:intake.workChoices?.[q.id] ?? []})).filter(q=>q.selected.length), summary:intake.openAnswers.find(a=>a.question===SUMMARY)?.answer},
           corrections,
           reviewContext: lastReview ? { goal:lastReview.nextGoal, preference:lastReview.preferences, judgement:lastReview.judgement, evidence:lastReview.quote } : undefined,
           excludedCourseIds: basePlan?.feedbacks.map(f => f.beforeCourseId),
@@ -914,7 +921,7 @@ export default function Home() {
           <span className="section-tag">第 ① 步 · 了解你</span>
           <h1 className="hero-title">从你做过的事讲起</h1>
           <p className="hero-desc">
-            先选出你接触过的技能，再讲两段具体经历。不用写得漂亮，按你真实做过的说。
+            选出接触过的技能和做过的事，最后用一两句话说说上一份工作。
           </p>
 
           <label className="field-label" htmlFor="skill-input">
@@ -973,7 +980,7 @@ export default function Home() {
             <div style={{ marginTop: 24 }}>
               <div className="field-label" style={{ marginTop: 0 }}>
                 每项你熟悉到什么程度
-                <span className="field-hint">熟悉度分别选择。下面一段经历可以关联多项技能。</span>
+                <span className="field-hint">按自己的实际情况选择即可。</span>
               </div>
               {intake.skills.map((s) => (
                 <div className="skill-row" key={s.id}>
@@ -993,43 +1000,35 @@ export default function Home() {
                       </button>
                     ))}
                   </div>
+
                 </div>
               ))}
-              {(stories.length ? stories : [{id:"first",text:"",links:[]}]).map(story=>
-                <ExperienceCard key={story.id} story={story} skills={intake.skills.map(s=>s.name)} onChange={updateStory}/>
-              )}
-              {!!stories.at(-1)?.text.trim() && <button type="button" className="link-btn" onClick={()=>updateStory({id:crypto.randomUUID(),text:"",links:[]})}>再加一段不同的经历</button>}
+              {stories.length > 0 && <details><summary>查看或修改以前填写的经历</summary>
+                {stories.map(story=><ExperienceCard key={story.id} story={story} skills={intake.skills.map(s=>s.name)} onChange={updateStory}/>)}
+              </details>}
             </div>
           )}
 
-          {OPEN_QUESTIONS.map((q, i) => {
-            const ans = intake.openAnswers.find((a) => a.question === q);
-            const handleAnswerChange = (next: string) => {
-              const id = ans?.id ?? `ans_${i}_${Date.now()}`;
-              if (ans) setAnswer(ans.id, next);
-              else
-                setIntake((prev) => ({
-                  ...prev,
-                  openAnswers: [
-                    ...prev.openAnswers,
-                    { id, question: q, answer: next, confirmed: false },
-                  ],
-                }));
-              setSaveStatus("");
-            };
-            return (
-              <div className="q-block" key={q}>
-                <div className="q-index">开放题 {i + 1} / {OPEN_QUESTIONS.length}</div>
-                <div className="q-text">{q}</div>
-                <VoiceTextarea
-                  key={i}
-                  value={ans?.answer ?? ""}
-                  onChange={handleAnswerChange}
-                  placeholder="按你真实做过的说，不用润色；也可以直接点下面用讲的"
-                />
-              </div>
-            );
-          })}
+          {WORK_CHOICES.map(q => <fieldset className="q-block" key={q.id}>
+            <legend>{q.question}（可多选，也可跳过）</legend>
+            <div className="skill-grid">{q.options.map(option => {
+              const checked = intake.workChoices?.[q.id]?.includes(option) ?? false;
+              return <button type="button" key={option} aria-pressed={checked} className={`skill-chip ${checked ? "selected" : ""}`}
+                onClick={() => setIntake(prev => {
+                  const values = prev.workChoices?.[q.id] ?? [];
+                  return {...prev,workChoices:{...prev.workChoices,[q.id]:values.includes(option) ? values.filter(v=>v!==option) : [...values,option]}};
+                })}>{option}</button>;
+            })}</div>
+          </fieldset>)}
+          <div className="q-block"><div className="q-text">{SUMMARY}</div>
+            <VoiceTextarea value={intake.openAnswers.find(a=>a.question===SUMMARY)?.answer ?? ""} rows={2}
+              placeholder="例如：我把学员经常问的问题整理给老师，这个经验可以用来了解用户需求。实习或项目经历也可以。"
+              onChange={answer=>{
+                const existing=intake.openAnswers.find(a=>a.question===SUMMARY);
+                if(existing) setAnswer(existing.id,answer);
+                else setIntake(prev=>({...prev,openAnswers:[...prev.openAnswers,{id:"transfer-summary",question:SUMMARY,answer,confirmed:false}]}));
+              }}/>
+          </div>
 
           <button
             className="btn btn-primary btn-block"
@@ -1085,7 +1084,7 @@ export default function Home() {
                   key={q.id}
                   value={a.answer}
                   onChange={(v) => updateAnswer(q.id, { answer: v, skipped: false })}
-                  placeholder="说出你的判断和理由；只点不解释只能记录选择，说清依据才能判断能力"
+                  placeholder={q.id === "q1" ? "我会……" : q.id === "q6" ? "小林，……" : "我选这项，因为……"}
                 />
 
                 <div className="assess-actions">

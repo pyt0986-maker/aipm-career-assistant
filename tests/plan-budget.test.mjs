@@ -107,7 +107,7 @@ test("自选目标占用第一周预算，不改变诊断，留空时按原计�
 
 test("预算不足 30 分钟时，自选目标缩短到预算内而不是被丢进候补", () => {
   const results = [{ questionId: "q3", dimension: "写清方案", status: "已表现", gap: "", nextExercise: "练习" }];
-  const p = plan.buildLocalPlan({ weeklyHours: 0.25, weeks: 1, weeklyGoal: "写 PRD", results });
+  const p = plan.buildLocalPlan({ weeklyHours: 0.25, weeks: 1, weeklyGoal: "写 PRD", skills:[{name:"需求调研",familiarity:"熟悉"}], results });
 
   assert.ok(p.tasks.some((t) => t.id === "weekly-goal"), "自选目标不能消失");
   assert.ok(p.tasks.reduce((sum, t) => sum + t.minutes, 0) <= 15, "不能超过 15 分钟预算");
@@ -143,4 +143,23 @@ test("复盘需原话，有本周作品但缺可比上周作品时不写进步",
   assert.equal(review.verifiedReview(ai,"喜欢短课","仅有描述").judgement,"能力待确认");
   assert.equal(review.verifiedReview(ai,"验收标准","").change,"");
   assert.equal(review.verifiedReview(ai,"验收标准","仅有描述").change,ai.change);
+});
+
+test("五个板块的进阶目标均按依赖顺序排期", () => {
+  for (const [goal,needs] of [
+    ["Web Coding",["AI 工具应用","AI 智能体"]],
+    ["原型设计",["需求调研","流程图与信息架构"]],
+    ["Jira",["跨部门协作","项目推进"]],
+    ["A/B 测试",["指标与埋点","Excel / 表格处理","数据分析"]],
+    ["流程优化",["跨部门协作","项目推进","复盘总结"]]
+  ]) {
+    const steps=plan.requiredFoundations(goal);
+    assert.deepEqual(steps.map(s=>s.skill),needs);
+    const req={weeklyGoal:goal,weeklyHours:0.5,weeks:6,results:[]};
+    assert.deepEqual(plan.buildLocalPlan(req).tasks.slice(0,needs.length).map(t=>t.id),needs.map(n=>"foundation-"+n));
+    const answers=Object.fromEntries(steps.map(s=>[s.skill,s.correct]));
+    assert.equal(plan.buildLocalPlan({...req,foundationAnswers:answers}).tasks[0].id,"weekly-goal");
+    const limited=plan.buildLocalPlan({...req,weeks:1});
+    assert.ok(limited.backlog.some(t=>t.id==="weekly-goal"));
+  }
 });

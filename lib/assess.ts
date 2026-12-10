@@ -44,12 +44,8 @@ const SIGNAL_GROUPS: Record<string, SignalGroup[]> = {
   q1: [
     {
       level: "已表现",
-      label: "说出用户 + 场景 + 原因",
-      patterns: [
-        /用户|学员|学生|客户|对象|对方|他|他们|顾客|居民|患者|会员|员工|同事|家长|听众/,
-        /场景|当时|情况|动手|上手|自己|操作|反馈|提交/,
-        /原因|因为|可能|大概|由于|导致|是不是/,
-      ],
+      label: "描述了定位困难或帮助同事上手的做法",
+      patterns: [/哪一?步|卡在.{0,8}哪|演示|做一遍|上一次|当时为什么卡住|操作过程|怎么操作|分步清单|操作清单|步骤卡|带.{0,5}练|陪.{0,5}练|独立.{0,5}(试|操作|完成)|手把手/],
     },
     {
       level: "部分表现",
@@ -58,35 +54,27 @@ const SIGNAL_GROUPS: Record<string, SignalGroup[]> = {
     },
     {
       level: "本次尚未表现",
-      label: "直接跳到功能方案",
+      label: "提出了方案，具体如何帮助同事仍不清楚",
       patterns: [/做个|开发|做一个|加个|上线一个|做个功能|做个系统|做个小程序|做个app/i],
     },
   ],
   q5: [
     {
       level: "已表现",
-      label: "选得合适 + 收益 + 出错后果 + 检查办法",
-      patterns: [
-        /省|效率|快|时间|归纳|总结|分类|减少|人工/,
-        /错|影响|后果|失误|误导|学员|用户|客户|对象|投诉|不准|风险/,
-        /检查|核对|抽查|人工|确认|验证|复核|看几条/,
-      ],
+      label: "根据任务特点解释选择",
+      patterns: [/归纳|分类|总结|语义|相似|表述|自然语言|意思|主题|共同点|固定公式/],
     },
     {
       level: "部分表现",
-      label: "选了适合 AI 的任务，但未说清出错后果或检查办法",
+      label: "给出了一般性的理由",
       patterns: [/省|效率|快|时间|归纳|总结|分类|减少/],
     },
   ],
   q6: [
     {
       level: "已表现",
-      label: "错句 + 改法 + 新测试题",
-      patterns: [
-        /错误|不对|承诺|依据|没有|不能|一定|不用交|不用提交|不提交|编|幻觉|夸大|违反/,
-        /改|应该|改为|纠正|准确|说明|写成/,
-        /测试|检验|提问|问题|验证|再问|出一道|新题/,
-      ],
+      label: "根据漏交作业判断尚未完成",
+      patterns: [/漏交|少交|缺交|没交|未交|缺一次|少一次/, /未完成|没完成|尚未|还没|不能算|不算|不满足|未达到|没达到|未达标|还差/],
     },
     {
       level: "部分表现",
@@ -155,7 +143,7 @@ export function assessAnswer(
   // 选择题只要有选项就是有效证据，不受字数门槛限制
   const hasChoice = Boolean(choice);
   const uncertainChoice = question.id === "q5" && (!text || hasOnlyUncertainty(text));
-  if (skipped || uncertainChoice || (text.length < 8 && !hasChoice)) {
+  if (skipped || uncertainChoice || ((!text || hasOnlyUncertainty(text)) && !hasChoice)) {
     return {
       ...base,
       status: "待确认",
@@ -185,11 +173,11 @@ export function assessAnswer(
       status = "本次尚未表现";
       rubricMatched = question.rubric["本次尚未表现"];
       signals.push("选了规则明确的任务，且未说明为何不适合 AI");
-    } else if (choice === "A" && text.length < 16 && !/错|影响|后果|检查|核对|抽查/.test(text)) {
+    } else if (choice === "A" && !groupMatched(text, SIGNAL_GROUPS.q5[0]) && text.length < 16 && !/错|影响|后果|检查|核对|抽查/.test(text)) {
       // 选对了但只说省时间——只记录本次选择，按 rubric「部分表现」下限
       status = "部分表现";
       rubricMatched = question.rubric["部分表现"];
-      signals.push("只记录了本次选择，未说出错后果与检查办法");
+      signals.push("给出了选择，任务特点仍待说明");
     } else {
       const groups = SIGNAL_GROUPS.q5;
       const hit = groups.find((g) => groupMatched(text, g));
