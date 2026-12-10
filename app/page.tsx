@@ -30,7 +30,7 @@ import {
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection, type AssessmentResult } from "@/lib/assess";
-import { SKILL_GROUPS, goalSummaryText, scheduleTasks } from "@/lib/plan";
+import { taskTime, SKILL_GROUPS, goalSummaryText, scheduleTasks } from "@/lib/plan";
 import type { LearningPlan, PlanTask, PlanVersions, SwapAction } from "@/lib/plan";
 import { apiUrl } from "@/lib/api-url";
 
@@ -1292,7 +1292,7 @@ export default function Home() {
             <div className="week-block" key={week}>
               <div className="week-head">
                 第 {week} 周
-                <span className="week-budget">{weekMinutes} / {budgetMinutes} 分钟</span>
+                <span className="week-budget">本周共 {weekMinutes} 分钟（看课 {weekTasks.reduce((sum,t)=>sum+taskTime(t).watch,0)} 分钟，其余为实操） / 可用 {budgetMinutes} 分钟</span>
               </div>
               {overBudget && (
                 <div className="week-over">
@@ -1311,7 +1311,7 @@ export default function Home() {
 
                     {task.courseId === "practice" ? (
                       <div className="task-practice">
-                        <div className="practice-label">自主练习</div>
+                        <div className="practice-label">自主练习 · 约 {task.minutes} 分钟</div>
                         <div className="practice-exercise">{task.exercise}</div>
                       </div>
                     ) : (
@@ -1323,7 +1323,7 @@ export default function Home() {
                           <span>UP 主</span><span>{task.owner}</span>
                         </div>
                         <div className="course-row">
-                          <span>起始章节</span><span>{task.verifiedChapter}</span>
+                          <span>本次从这里看起</span><span>{task.verifiedChapter || "章节待核验"} · 建议看 {taskTime(task).watch} 分钟，提前看完即可开始练习</span>
                         </div>
                         <div className="course-row">
                           <span>核验日期</span><span>{task.verifiedAt} · 已通过 B 站接口核实</span>
@@ -1332,7 +1332,7 @@ export default function Home() {
                     )}
 
                     {task.exercise && task.courseId !== "practice" && (
-                      <div className="task-exercise">配套练习：{task.exercise}</div>
+                      <div className="task-exercise">看完动手做（约 {taskTime(task).practice} 分钟）：{task.exercise}</div>
                     )}
 
                     {task.feedbackCount > 0 && (

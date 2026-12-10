@@ -240,6 +240,11 @@ export function validateCourseChoice(
 }
 
 /** 用课程 ID 还原真实字段——渲染唯一的课程信息来源 */
+export function taskTime(task: PlanTask) {
+  const watch = task.courseId === "practice" ? 0 : Math.min(15, Math.floor(task.minutes / 2));
+  return { watch, practice: task.minutes - watch };
+}
+
 export function hydrateTask(
   task: Pick<PlanTask, "id" | "questionId" | "dimension" | "week" | "courseId" | "reason" | "exercise" | "source">,
   feedbackCount = 0
@@ -577,6 +582,28 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
         const intro = coursesForSkill(topic).find(c => c.level==="入门" && !seen.has(c.url) && !req.excludedCourseIds?.includes(c.id));
         t = {...hydrateTask({...t,courseId:intro?.id ?? "practice",reason:"AI 基础尚待验证，先从入门任务开始。",
           exercise:t.questionId==="q5" ? scenario+"，分别说明哪一步适合交给 AI、哪一步由人核对。" : t.exercise}),minutes:t.minutes};
+      }
+      // Use the task being taught, even when group limits move it to a later week.
+      const topic = t.dimension.replace(/^技能·/, "");
+      const lessons: Record<string,[RegExp,string,string]> = {
+        "理解需求":[/需求|访谈|提问|调研/,"请一个人演示一件卡住的小事。记下他原本想做什么、卡在哪一步、你准备怎样验证。","从访谈记录挑一句原话，写下需求假设，以及可能推翻它的证据。"],
+        "AI 场景判断":[/场景|DeepSeek|入门|AI工具/i,"选一个生活问题，用 AI 拟一份建议，列出可以交给 AI 的一步和必须自己核对的一步。","用一段模拟访谈记录让 AI 提取一个需求，交付「用户原话、AI 推断、需要追问」三栏。"],
+        "AI 输出核查":[/核查|幻觉|事实核|可靠/,"选一条公开退换货规则，让 AI 回答一个问题。交付原文、回答和一处需要核对的说法。","检查 AI 对模拟访谈记录的总结，标出一条有原话支持的需求和一条过度概括，写出修订稿。"],
+        "提示词编写":[/提示词|prompt/i,"把退换货问题写成一条含背景、任务和输出格式的提示词，保存修改前后的两份回答。","围绕上一次访谈总结的误判修改提示词，要求每条需求附原话；保存两版输出并比较。"],
+        "效果评测与评测集":[/评测|测评|评估/,"根据公开规则做三张测试卡：正常退货、超过期限、信息不足。每张写预期回答，再记录实际结果。","做三条模拟访谈样例：明确需求、含糊表达、个人偏好。写参考结论，核对 AI 是否虚构或夸大需求。"],
+      };
+      const lesson = lessons[topic];
+      if (lesson) {
+        const exercise = lesson[productReady ? 2 : 1];
+        // The catalog verifies chapter names, not lesson transcripts. Prefer a chapter
+        // whose visible subject supports this exercise; otherwise provide the exercise.
+        if (t.courseId !== "practice" && !lesson[0].test(t.verifiedChapter)) {
+          const alternative = [...coursesForDimension(t.questionId),...coursesForSkill(topic)]
+            .find(c=>lesson[0].test(c.verifiedChapter) && c.level==="入门" &&
+              !seen.has(c.url) && !req.excludedCourseIds?.includes(c.id));
+          t = {...hydrateTask({...t,courseId:alternative?.id ?? "practice",exercise,
+            reason:alternative ? "本节主题与本次练习对应。" : "尚未找到章节主题明确对应的课程，先完成以下练习。"}),minutes:t.minutes};
+        } else t = {...t,exercise};
       }
       const skill = t.dimension.replace(/^技能·/, "");
       const requested = goals.includes(candidate);

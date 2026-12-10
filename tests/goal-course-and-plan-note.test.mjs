@@ -132,6 +132,13 @@ test("相同时长，小白和有产品经验的 AI 新手按实际诊断分周�
     assert.deepEqual([...new Set(tasks.map(t=>t.week))].sort(),[1,2,3,4]);
     assert.match(tasks.find(t=>t.questionId==="q5").exercise,experienced?/访谈记录/:/生活/);
     for(let w=1;w<=4;w++) assert.ok(tasks.filter(t=>t.week===w).reduce((n,t)=>n+t.minutes,0)<=180);
-    if(process.env.SHOW_PLAN_COMPARISON) console.log(JSON.stringify({experienced,tasks:tasks.map(t=>[t.week,t.title,t.minutes])}));
+    const audit = tasks.find(t=>t.dimension==="AI 输出核查" || t.dimension==="技能·AI 输出核查");
+    assert.match(audit.exercise,experienced?/过度概括/:/退换货/);
+    for (const task of tasks) {
+      const {watch,practice} = plan.taskTime(task);
+      assert.equal(watch+practice,task.minutes);
+      if (task.courseId!=="practice") assert.ok(task.verifiedChapter && watch>0);
+    }
+    if(process.env.SHOW_PLAN_COMPARISON) console.log(JSON.stringify({experienced,tasks:tasks.map(t=>[t.week,t.verifiedChapter,plan.taskTime(t),t.exercise])}));
   }
 });
