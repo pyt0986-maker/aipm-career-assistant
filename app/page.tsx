@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import WeekReview from "@/components/WeekReview";
 import CourseChange from "@/components/CourseChange";
 import { applyCourseChange, type WeeklyReview } from "@/lib/review";
+import ExperienceCard from "@/components/ExperienceCard";
+import { readExperiences, type Experience } from "@/lib/experiences";
 import VoiceTextarea from "@/components/VoiceTextarea";
 import {
   bootstrap,
@@ -320,7 +322,7 @@ export default function Home() {
     setIntake((prev) => {
       const exists = prev.skills.find((s) => s.name === name);
       if (exists) {
-        return { ...prev, skills: prev.skills.filter((s) => s.name !== name) };
+        return { ...prev, experiences: readExperiences(prev).map(e => ({...e, links:e.links.filter(l=>l.skill!==name)})), skills: prev.skills.filter((s) => s.name !== name) };
       }
       const item: SkillItem = {
         id: `skill_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -372,11 +374,12 @@ export default function Home() {
     setSaveStatus("");
   }
 
-  function setSkillExample(id: string, value: string) {
-    setIntake((prev) => ({
-      ...prev,
-      skills: prev.skills.map((s) => (s.id === id ? { ...s, example: value } : s)),
-    }));
+  const stories = readExperiences(intake);
+  function updateStory(story: Experience) {
+    setIntake(prev => {
+      const rows = readExperiences(prev);
+      return {...prev, experiences: rows.some(r => r.id===story.id) ? rows.map(r=>r.id===story.id?story:r) : [...rows,story]};
+    });
     setSaveStatus("");
   }
 
@@ -624,7 +627,7 @@ export default function Home() {
             nextExercise: r.nextExercise,
           })),
           skills: intake.skills.map(s => ({
-            name: s.name, familiarity: s.familiarity, example: s.example?.trim() || undefined,
+            name: s.name, familiarity: s.familiarity, example: stories.flatMap(e=>e.links.filter(l=>l.skill===s.name).map(l=>l.quote)).join("；") || undefined,
           })),
           corrections,
           reviewContext: lastReview ? { goal:lastReview.nextGoal, preference:lastReview.preferences, judgement:lastReview.judgement, evidence:lastReview.quote } : undefined,
@@ -970,7 +973,7 @@ export default function Home() {
             <div style={{ marginTop: 24 }}>
               <div className="field-label" style={{ marginTop: 0 }}>
                 每项你熟悉到什么程度
-                <span className="field-hint">每项都举一个你做过的例子，标了「熟悉」也建议写</span>
+                <span className="field-hint">熟悉度分别选择。下面一段经历可以关联多项技能。</span>
               </div>
               {intake.skills.map((s) => (
                 <div className="skill-row" key={s.id}>
@@ -990,17 +993,12 @@ export default function Home() {
                       </button>
                     ))}
                   </div>
-                  <div className="fam-example">
-                    <VoiceTextarea
-                      key={s.id}
-                      value={s.example}
-                      onChange={(v) => setSkillExample(s.id, v)}
-                      placeholder={`举一个你用「${s.name}」做过的事，当时具体做了什么？`}
-                      rows={2}
-                    />
-                  </div>
                 </div>
               ))}
+              {(stories.length ? stories : [{id:"first",text:"",links:[]}]).map(story=>
+                <ExperienceCard key={story.id} story={story} skills={intake.skills.map(s=>s.name)} onChange={updateStory}/>
+              )}
+              {!!stories.at(-1)?.text.trim() && <button type="button" className="link-btn" onClick={()=>updateStory({id:crypto.randomUUID(),text:"",links:[]})}>再加一段不同的经历</button>}
             </div>
           )}
 
