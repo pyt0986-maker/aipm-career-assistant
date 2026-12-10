@@ -578,8 +578,14 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
     const first = prerequisites.filter(t => goalNeeds.has(t.dimension.slice(3)));
     const ordered = [...first,...goals,...prerequisites.filter(t => !first.includes(t)),...remaining.filter(t => !goals.includes(t))];
     const productReady = req.results.some(r => r.questionId === "q1" && r.status === "已表现");
+    const reportedSkills = (req.skills ?? []).filter(s=>s.example?.trim() || s.familiarity==="熟悉" || s.familiarity==="一般");
+    const actions = req.workBackground?.choices?.find(c=>c.question.includes("亲手做过"))?.selected ?? [];
+    const useInterview = reportedSkills.some(s=>["需求调研","用户访谈"].includes(s.name)) ||
+      actions.includes("收集意见或处理投诉") || productReady;
+    // Self-report only chooses a context for practice. Assessment and AI prerequisites use answers.
+    const otherContext = req.workBackground?.summary?.trim() || actions[0] || reportedSkills[0]?.name;
     const aiReady = ["q5","q6"].every(id => req.results.some(r => r.questionId === id && r.status === "已表现"));
-    const scenario = productReady ? "用一条已有的访谈记录" : "用一个生活中遇到的小问题";
+    const scenario = useInterview ? "用一条已有的访谈记录" : "用一个生活中遇到的小问题";
     // Future exercises build on the previous deliverable. A planned week is not evidence of mastery.
     if (!aiReady && req.results.some(r => ["q5","q6"].includes(r.questionId))) {
       const stages = [
@@ -621,7 +627,17 @@ export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
       };
       const lesson = lessons[topic];
       if (lesson) {
-        const exercise = lesson[productReady ? 2 : 1];
+        let exercise = lesson[useInterview ? 2 : 1];
+        if (!useInterview && otherContext) {
+          const activities: Record<string,string> = {
+            "理解需求":"请参与者演示一个困难步骤，记录原话，写出一项待验证的需求。",
+            "AI 场景判断":"列出两个工作步骤，说明哪一步可请 AI 协助，哪一步需要人核对。",
+            "AI 输出核查":"写三条模拟工作记录，让 AI 总结，对照记录指出一处有依据的结论和一处待核实的推断。",
+            "提示词编写":"写一条带任务、材料和输出格式的提示词，保存两版回答并解释调整原因。",
+            "效果评测与评测集":"准备三条模拟工作样例，分别写出预期结果，逐条核对并记录偏差。",
+          };
+          exercise = "以你提到的「"+otherContext.slice(0,100)+"」为背景，"+activities[topic];
+        }
         // The catalog verifies chapter names, not lesson transcripts. Prefer a chapter
         // whose visible subject supports this exercise; otherwise provide the exercise.
         if (t.courseId !== "practice" && !lesson[0].test(t.verifiedChapter)) {

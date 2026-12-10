@@ -142,3 +142,23 @@ test("相同时长，小白和有产品经验的 AI 新手按实际诊断分周�
     if(process.env.SHOW_PLAN_COMPARISON) console.log(JSON.stringify({experienced,tasks:tasks.map(t=>[t.week,t.verifiedChapter,plan.taskTime(t),t.exercise])}));
   }
 });
+
+test("三题同选时，经历只改变练习素材，诊断与进阶门槛独立", () => {
+  const questions = load("lib/questions.ts");
+  const assess = load("lib/assess.ts", {"./questions":questions});
+  const results = questions.QUESTIONS.map((q,i)=>assess.assessAnswer(q,"",["B","A","C"][i],false));
+  const statuses = results.map(r=>r.status);
+  const request = {weeklyHours:3,weeks:4,weeklyGoal:"",results};
+  const experiencedSkills = ["需求调研","用户访谈","PRD 撰写","项目推进"].map(name=>({name,familiarity:"熟悉"}));
+  for (const skills of [[],experiencedSkills]) {
+    const {tasks} = plan.buildLocalPlan({...request,skills});
+    assert.deepEqual(results.map(r=>r.status),["部分表现","待确认","部分表现"]);
+    assert.ok(tasks.every(t=>t.level!=="进阶"));
+    assert.match(tasks.find(t=>t.questionId==="q6").exercise,skills.length?/访谈记录/:/退换货/);
+    const weeks = [1,2,3,4].map(w=>tasks.filter(t=>t.week===w).reduce((n,t)=>n+t.minutes,0));
+    assert.ok(weeks.every(n=>n>0 && n<=180));
+    if(process.env.SHOW_PLAN_COMPARISON) console.log(JSON.stringify({choiceOnly:true,experienced:!!skills.length,statuses,weeks,exercises:tasks.map(t=>[t.week,t.title,t.exercise])}));
+  }
+  const {tasks} = plan.buildLocalPlan({...request,workBackground:{choices:[{question:"哪些事情是你亲手做过的？",selected:["整理表格或看数据"]}]}});
+  assert.match(tasks.find(t=>t.questionId==="q6").exercise,/整理表格或看数据/);
+});
