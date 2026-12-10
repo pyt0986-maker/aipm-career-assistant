@@ -30,7 +30,7 @@ import {
 } from "@/lib/storage";
 import { QUESTIONS } from "@/lib/questions";
 import { assessAnswer, reassessWithCorrection, type AssessmentResult } from "@/lib/assess";
-import { requiredFoundations, scheduleTasks } from "@/lib/plan";
+import { goalSummaryText, requiredFoundations, scheduleTasks } from "@/lib/plan";
 import type { LearningPlan, PlanTask, PlanVersions, SwapAction } from "@/lib/plan";
 import { apiUrl } from "@/lib/api-url";
 
@@ -609,6 +609,8 @@ export default function Home() {
     }
     // onClick 直接传函数时 React 会把事件对象塞进来，这里只认字符串
     const note = (typeof noteOverride === "string" ? noteOverride : "").trim();
+    const courseRequest = note.match(/^(?:请|麻烦)?(?:给我|帮我|我想要|我要)?\s*(?:推荐|找|加|添加|安排)?\s*(?:一[个门节套])?\s*(?:学习|学)?\s*([^，。！？；]{1,60}?)\s*的?\s*(?:课程|教程)[吧。！]?$/);
+    const requestedTopic = courseRequest?.[1]?.trim();
     const requestId = ++planRequest.current;
     setPlanLoading(true);
     setPlanNotice("");
@@ -622,7 +624,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          weeklyGoal: weeklyGoal.trim(), foundationAnswers,
+          weeklyGoal: requestedTopic || weeklyGoal.trim(), foundationAnswers,
           weeklyHours: hoursNum,
           weeks: weeksNum,
           results: assessment.results.map((r) => ({
@@ -655,7 +657,10 @@ export default function Home() {
       const next: LearningPlan = { ...data.plan, reviews: basePlan?.reviews ?? [], planNotes };
       setPlan(next);
       savePlan(next);
-      if (data.degraded) {
+      if (requestedTopic) {
+        setWeeklyGoal(requestedTopic);
+        setPlanNotice(goalSummaryText(next.tasks, next.backlog ?? [], requestedTopic));
+      } else if (data.degraded) {
         setPlanNotice(
           (data.degraded === "no-api-key"
             ? "当前未配置 AI 密钥，已用本地规则生成计划。功能照常可用。"
@@ -1454,10 +1459,11 @@ export default function Home() {
           {!!plan?.planNotes?.length && (
             <div className="feedback-history">
               <div className="feedback-history-title">你对整份计划的意见</div>
+              {planNotice && <div role="status">{planNotice}</div>}
               {plan.planNotes.map(n => (
                 <div className="feedback-item" key={n.id}>
                   <div className="feedback-item-text">「{n.text}」</div>
-                  <div className="feedback-item-result">{new Date(n.createdAt).toLocaleString()} · 已记录并重新生成草稿</div>
+                  <div className="feedback-item-result">{new Date(n.createdAt).toLocaleString()} · 已记录</div>
                 </div>
               ))}
             </div>

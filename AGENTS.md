@@ -88,3 +88,4 @@
 ---
 
 **当本文件变长时，说明该拆分了**：把任务级流程（部署步骤、发布清单、API 参考）移到 `.agents/skills/<name>/SKILL.md`（Claude Code 用 `.claude/skills/`），上下文里只留一行描述；把目录级约定移到 `<subdir>/AGENTS.md`。通用约束和安全禁令永远留在本文件。
+- 本项目改动完成并通过相关检查后，默认推送到 GitHub 的 pyt0986-maker/aipm-career-assistant。用户明确要求暂缓时只保留本地改动。WorkBuddy 部署单独授权。
