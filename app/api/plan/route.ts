@@ -15,6 +15,7 @@ import {
   buildLocalPlan,
   courseSummaryForPrompt,
   goalSummaryText,
+  sanitizePlanSummary,
   scheduleWithGoal,
   hydrateTask,
   validateCourseChoice,
@@ -43,7 +44,8 @@ const SYSTEM = `你是一个学习计划助手，为跨行者推荐入门级 AI 
 3. 如果诊断结果为「已表现」的能力，可以不安排课程任务，把名额留给更弱的项。
 4. 理由要具体说明：这门课为什么能补上这项差距，一句话，不超过 60 字。
 5. 输出 JSON，结构：{"summary":"总体说明，80字内","choices":[{"questionId":"q1","courseId":"course_xxx","reason":"..."}]}
-6. choices 里每个 questionId 最多出现一次；不要输出课程库之外的任何 ID。`;
+6. choices 里每个 questionId 最多出现一次；不要输出课程库之外的任何 ID。
+7. summary 只描述「按诊断结果优先补哪些能力、为什么」，不超过 80 字。不得提及本周自选目标、课程库里有没有某门课、是否改成自主练习、总投入或分钟数、是否给某项排课——这些都是程序计算的事实，写了会被丢弃。你收到的课程清单只列诊断维度课，不含技能课与自选目标绑定的课，不要据此推断「没有对口课」。`;
 
 export async function POST(req: NextRequest) {
   let body: PlanRequest;
@@ -105,6 +107,10 @@ export async function POST(req: NextRequest) {
     ]);
     registerCourses(found);
   }
+  // 供 prompt 明确告诉模型「程序已经绑定了什么」，避免它凭不完整的课程清单推断
+  const goalCourse = goalText
+    ? coursesForSkill(goalText).filter((c) => !body.excludedCourseIds?.includes(c.id))[0]
+    : undefined;
 
   // 无论 AI 是否可用，先准备本地计划作为兜底
   const fallback = buildLocalPlan(body);
@@ -116,7 +122,7 @@ export async function POST(req: NextRequest) {
   const userPrompt = [
     `每周可用时长：${weeklyHours} 小时；计划周期：${weeks} 周。`,
     "",
-    ...(goalText ? ["用户提交的本周学习意愿：" + JSON.stringify(goalText), "程序会先为这个目标绑定一门已核实的对口课程（课程库里没有就实时检索并核实），仍找不到才安排自主练习；本周最多投入 30 分钟。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
+    ...(goalText ? ["用户提交的本周学习意愿：" + JSON.stringify(goalText), `程序已为这个目标单独安排：${goalCourse ? `绑定已核实课程《${goalCourse.title}》（ID=${goalCourse.id}）` : "自主练习"}。这是程序事实，不要在 summary 里改写，也不要在 choices 里为该目标输出课程。你收到的课程清单只列诊断维度课，不含技能课与自选目标绑定的课，不要据此推断「没有对口课」。`, "本周最多投入 30 分钟。优先选择能同时支持该目标和已有诊断的课程，保持能力判断不变。"] : []),
     ...(body.planNote?.trim() ? ["", "【用户对上一版整份计划的整体意见】", JSON.stringify(body.planNote.trim()), "请按语义理解这条意见，只在选课与理由里体现；不得替用户补充他没说过的事实、困难或收益；每周时长与周期仍由程序控制，不要声称已经改了时长。意见与单门课无关时（例如整体太满、想换顺序），把它体现在课程取舍和理由里。"] : []),
     ...(body.reviewContext ? ["上一周由用户确认的复盘。将学习偏好用于选课；只有有作品证据的内容可用于说明能力。",JSON.stringify(body.reviewContext).slice(0,4000)] : []),
     "【能力诊断结果】",
@@ -176,13 +182,12 @@ export async function POST(req: NextRequest) {
   // 技能任务排在课程任务之前，一起按预算排期——技能任务同样受每周时长约束
   const { tasks, backlog } = scheduleWithGoal([...skillTasks, ...courseTasks], body);
 
-  // 摘要可以交给 AI 写，但「是否超出时长预算」是程序算出来的事实，
-  // 不能由模型声称——它看不到实际排期结果。
-  const aiSummary = String(
-    output.summary || `按诊断结果，优先补 ${tasks.map((t) => t.dimension).join("、")}。`
-  ).slice(0, 200);
+  // 摘要可以交给 AI 写，但课程库状态、自选目标排期、时长都是程序事实：
+  // 模型只看得到诊断维度课，一旦它声称「没有对口课 / 改成自主练习 / 总投入 N 分钟」就整段丢弃。
+  const aiSummary = sanitizePlanSummary(output.summary, tasks.map((t) => t.dimension));
+  const noteLead = body.planNote?.trim() ? "已参考你对整份计划的意见重新生成草稿。" : "";
   const overCount = backlog.length;
-  // 「已预留练习」是程序算出来的事实，和本地路径一样由程序追加，不让模型替我们声称
+  // 「找到课还是练习」是程序算出来的事实，和本地路径一样由程序追加，不让模型替我们声称
   const goalLead = goalSummaryText(tasks, backlog, body.weeklyGoal);
   const skillLead = skillTasks.length
     ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
@@ -201,10 +206,10 @@ export async function POST(req: NextRequest) {
       confirmed: false,
       source: "ai",
       summary:
-        (goalLead + skillLead +
+        (goalLead + skillLead + noteLead +
           (overCount > 0
             ? `${aiSummary}（另外：有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。）`
-            : aiSummary)).slice(0, 300),
+            : aiSummary)).slice(0, 340),
     },
     degraded: null,
   });

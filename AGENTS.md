@@ -52,6 +52,7 @@
 - **部署必须复用同一个 `applicationId`**：重新发布要用现有 `wbapp_` id 作为 `appId`，否则 reserved domain 变了、云登录的精确 Origin 校验会失败。`sharecode` 不变。
 - **自选目标也要有真实课程**：`weeklyGoal` 不是只给一句自主练习。先 `coursesForSkill()` 找已核实课，库里没有由 `/api/plan` 实时检索并注册（与自定义技能同一条链路）；找到就绑定课程，字段由 `hydrateTask` 还原，找不到才退回自主练习。`coursesForSkill` 必须容忍大小写 / 斜杠写法（「excel」要能命中「Excel / 表格处理」）。摘要用 `goalSummaryText()` 由程序算，不能让模型声称「预留练习」却给了课。
 - **两类反馈别混**：单门课意见走 `CourseChange` → `feedbacks`；对整份计划的整体意见走 `planNotes` + `planNote` 请求字段，只影响本次 AI 选课决策，原文保留可回看，本地兜底时如实说明「未据此调整」，不假装听懂了。
+- **AI 看不到技能课**：`courseSummaryForPrompt()` 只列诊断维度课，模型会据此误写「课程库没有 Excel 课、因此改成自主练习」，与实际排期矛盾。`/api/plan` 必须在 prompt 里明确告知程序为 `weeklyGoal` 绑定的课程，并用 `sanitizePlanSummary()` 把模型对课程库状态 / 自主练习 / 时长 / 是否排课的事实性断言整段丢弃；`goalLead` 一律用 `goalSummaryText()` 由程序算。
 
 ## 发布窗口：每次重新部署都会短暂 502（平台机制，非代码 bug）
 

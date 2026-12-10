@@ -81,3 +81,20 @@ test("本地计划带整体意见时结构完整，摘要不编造用户没说�
   assert.match(p.summary, /找到已核实课程/);
   assert.ok(!p.summary.includes("省时间"), "摘要不能替用户补收益");
 });
+
+test("AI 摘要若编造课程库状态或自主练习，程序整段丢弃", () => {
+  const bad = "本周按你的意愿只安排 Excel 相关学习，其他能力项暂不排课。课程库里没有 Excel 对口课程，因此本周以自主练习为主，投入不超过 30 分钟。";
+  const out = plan.sanitizePlanSummary(bad, ["理解需求", "方案表达"]);
+  assert.match(out, /按诊断结果，优先补/);
+  assert.ok(!out.includes("自主练习") && !out.includes("课程库") && !out.includes("分钟"));
+});
+
+test("正常的 AI 摘要原样保留，空摘要回落程序兜底", () => {
+  assert.equal(plan.sanitizePlanSummary("优先补需求理解与方案表达。", ["理解需求"]), "优先补需求理解与方案表达。");
+  assert.equal(plan.sanitizePlanSummary("  ", ["理解需求"]), "按诊断结果，优先补 理解需求。");
+});
+
+test("本地规则生成的计划如实说明整体意见未据此调整", () => {
+  const p = plan.buildLocalPlan(req("excel", { planNote: "这周太满了" }));
+  assert.match(p.summary, /本版由本地规则生成，未据此调整/);
+});

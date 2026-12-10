@@ -363,6 +363,21 @@ export function goalSummaryText(tasks: PlanTask[], backlog: PlanTask[], goalText
   return `已为你的自选目标预留 ${t.minutes} 分钟练习；暂时没找到已核实的对口课程，先安排自主练习。`;
 }
 
+/**
+ * 程序校验 AI 摘要：模型只看得到诊断维度课，看不到技能课与自选目标的实际排期，
+ * 不许它声称「课程库没有某课 / 改成自主练习 / 总投入几分钟 / 没给某项排课」。
+ * 命中任一事实性断言就整段丢弃，改用程序算出来的兜底句。
+ */
+export function sanitizePlanSummary(raw: string | undefined | null, dimensions: string[]): string {
+  const fallback = dimensions.length
+    ? `按诊断结果，优先补 ${dimensions.join("、")}。`
+    : "按诊断结果生成本周计划。";
+  const text = String(raw ?? "").trim();
+  if (!text) return fallback;
+  const forbidden = /课程库|没有[^，。；]{0,12}课程|自主练习|自选目标|总投入|\d+\s*分钟|暂不排课|不排课|只安排|本周目标|以[^，。]{0,8}为主/;
+  return forbidden.test(text) ? fallback : text.slice(0, 200);
+}
+
 /** 把用户主动选择的目标安排在第一周，并从同一份时间预算中扣除。 */
 export function scheduleWithGoal(tasks: PlanTask[], req: PlanRequest) {
   const goal = req.weeklyGoal?.trim();
@@ -463,6 +478,9 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
   const skillLead = skillTasks.length
     ? `按你标的熟悉度，先安排了 ${skillTasks.length} 项技能练习（没接触过的练最多、熟悉的暂不重复）${omittedSkills > 0 ? `，另有 ${omittedSkills} 项技能本轮未排入` : ""}。`
     : "";
+  const noteLead = req.planNote?.trim()
+    ? "已记录你对整份计划的意见；本版由本地规则生成，未据此调整。"
+    : "";
 
   return {
     id: `plan_${Date.now()}`,
@@ -475,7 +493,7 @@ export function buildLocalPlan(req: PlanRequest): LearningPlan {
     confirmed: false,
     source: "local-rules",
     summary:
-      goalLead + skillLead +
+      goalLead + skillLead + noteLead +
       (overCount > 0
         ? `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，有 ${overCount} 项放不进当前周期，建议延长周期或先做其中一项。`
         : `按诊断结果，先补 ${targetText}。每周约 ${req.weeklyHours} 小时，任务在预算内分配。`),
